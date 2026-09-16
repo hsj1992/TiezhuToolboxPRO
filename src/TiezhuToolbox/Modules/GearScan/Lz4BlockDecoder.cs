@@ -7,8 +7,9 @@ public static class Lz4BlockDecoder
     private const int MaximumDecodedLength = 64 * 1024 * 1024;
 
     /// <summary>解码游戏 Lua 层使用的“原始长度 + 压缩长度 + LZ4 Block”结构。</summary>
-    public static byte[] DecodeGamePayload(ReadOnlySpan<byte> payload)
+    public static byte[] DecodeGamePayload(ReadOnlySpan<byte> payload, CancellationToken cancellationToken = default)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         if (payload.Length < 8)
             throw new InvalidDataException("LZ4 载荷不足 8 字节。");
         var originalLength = BinaryPrimitives.ReadInt32LittleEndian(payload);
@@ -23,6 +24,7 @@ public static class Lz4BlockDecoder
         var outputOffset = 0;
         while (sourceOffset < source.Length)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             var token = source[sourceOffset++];
             var literalLength = ReadLength(source, ref sourceOffset, token >> 4);
             EnsureAvailable(source.Length, sourceOffset, literalLength, "LZ4 字面量");
@@ -41,7 +43,10 @@ public static class Lz4BlockDecoder
             var matchLength = ReadLength(source, ref sourceOffset, token & 0x0F) + 4;
             EnsureAvailable(output.Length, outputOffset, matchLength, "LZ4 匹配输出");
             for (var index = 0; index < matchLength; index++)
+            {
+                if ((index & 0xFFFF) == 0) cancellationToken.ThrowIfCancellationRequested();
                 output[outputOffset + index] = output[outputOffset - matchOffset + index];
+            }
             outputOffset += matchLength;
         }
 

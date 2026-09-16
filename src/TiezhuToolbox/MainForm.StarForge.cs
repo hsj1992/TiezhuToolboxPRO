@@ -21,6 +21,9 @@ public partial class MainForm
     private Label _lblStarForgeState = null!;
     private Label _lblStarForgeStats = null!;
     private RichTextBox _starForgeLog = null!;
+    private MetricCard _cardForgeChanges = null!;
+    private MetricCard _cardForgeMatch = null!;
+    private StatusBadgePanel _starForgeStatusBadge = null!;
     private CancellationTokenSource? _starForgeCancellation;
 
     private bool IsStarForging => _starForgeCancellation != null;
@@ -34,10 +37,11 @@ public partial class MainForm
             BackColor = Color.FromArgb(245, 246, 248),
             Padding = new Padding(24),
             ColumnCount = 1,
-            RowCount = 2,
+            RowCount = 3,
         };
         host.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         host.RowStyles.Add(new RowStyle(SizeType.Absolute, 292));
+        host.RowStyles.Add(new RowStyle(SizeType.Absolute, 100));
         host.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
 
         var controlCard = new Panel
@@ -128,7 +132,11 @@ public partial class MainForm
             var row = new StarForgeTargetRow { Enabled = enabled, Stat = stat, Minimum = minimum, Unit = unit };
             _starForgeRows.Add(row);
 
-            enabled.CheckedChanged += (_, _) => SaveSettingsFromControls();
+            enabled.CheckedChanged += (_, _) =>
+            {
+                SaveSettingsFromControls();
+                RefreshStarForgeIdleMetrics();
+            };
             minimum.ValueChanged += (_, _) => SaveSettingsFromControls();
             stat.SelectedIndexChanged += (_, _) =>
             {
@@ -158,7 +166,11 @@ public partial class MainForm
             Value = 100,
             Radius = 6,
         };
-        _numStarForgeMaximumChanges.ValueChanged += (_, _) => SaveSettingsFromControls();
+        _numStarForgeMaximumChanges.ValueChanged += (_, _) =>
+        {
+            SaveSettingsFromControls();
+            RefreshStarForgeIdleMetrics();
+        };
         var timesLabel = new Label
         {
             Text = "次",
@@ -242,10 +254,10 @@ public partial class MainForm
         {
             Text = "未开始",
             ForeColor = AdviceNoneColor,
-            Dock = DockStyle.Left,
-            Width = 140,
             TextAlign = ContentAlignment.MiddleLeft,
         };
+        _starForgeStatusBadge = CreateStatusBadge(_lblStarForgeState, 136);
+        UpdateStatusBadge(_starForgeStatusBadge, _lblStarForgeState, "未开始", AutomationBadgeState.Idle);
         _lblStarForgeStats = new Label
         {
             Text = "已变更 0 次",
@@ -262,9 +274,12 @@ public partial class MainForm
             Height = 34,
             Radius = 6,
             Margin = new Padding(8, 4, 0, 4),
+            BorderWidth = 1,
+            DefaultBack = Color.White,
+            DefaultBorderColor = Color.FromArgb(218, 220, 224),
         };
         clear.Click += (_, _) => _starForgeLog.Clear();
-        logHeader.Controls.AddRange(new Control[] { logTitle, _lblStarForgeState, _lblStarForgeStats, clear });
+        logHeader.Controls.AddRange(new Control[] { logTitle, _starForgeStatusBadge, _lblStarForgeStats, clear });
         _starForgeLog = new RichTextBox
         {
             Dock = DockStyle.Fill,
@@ -279,14 +294,24 @@ public partial class MainForm
         };
         logCard.Controls.Add(_starForgeLog);
         logCard.Controls.Add(logHeader);
+        var metricGrid = CreateMetricGrid(2);
+        _cardForgeChanges = new MetricCard("变更次数 / 上限", Color.FromArgb(22, 119, 255));
+        _cardForgeMatch = new MetricCard("目标达成进度", Color.FromArgb(114, 46, 209)) { Margin = Padding.Empty };
+        metricGrid.Controls.Add(_cardForgeChanges, 0, 0);
+        metricGrid.Controls.Add(_cardForgeMatch, 1, 0);
+        UpdateStarForgeMetrics(0, (int)_numStarForgeMaximumChanges.Value, 0, 0);
         host.Controls.Add(controlCard, 0, 0);
-        host.Controls.Add(logCard, 0, 1);
+        host.Controls.Add(metricGrid, 0, 1);
+        host.Controls.Add(logCard, 0, 2);
         return host;
     }
 
     private async void btnStarForgeStart_Click(object? sender, EventArgs e)
     {
-        if (IsAutomationRunning)
+        if (_shutdownRequested)
+            return;
+        using var operation = TrackOperation();
+        if (IsAutomationRunning || _isAdbBusy)
             return;
 
         var deviceIndex = comboDevices.SelectedIndex;
@@ -336,14 +361,16 @@ public partial class MainForm
         _btnStarForgeStop.Enabled = true;
         _btnAutoStart.Enabled = false;
         _lblStarForgeDevice.Text = $"设备：{device.Serial}";
-        _lblStarForgeState.Text = "运行中";
-        _lblStarForgeState.ForeColor = AdviceContinueColor;
+        UpdateStatusBadge(_starForgeStatusBadge, _lblStarForgeState, "运行中", AutomationBadgeState.Running);
+        UpdateStarForgeMetrics(0, (int)_numStarForgeMaximumChanges.Value, 0, targets.Count);
         _starForgeLog.Clear();
         ApplyRecognitionAvailability(showHotKeySuccess: false);
 
         var progress = new Progress<StarForgeProgress>(value =>
         {
-            _lblStarForgeStats.Text = $"已变更 {value.Changes} 次";
+            if (_shutdownRequested || IsDisposed || Disposing) return;
+            UpdateStarForgeMetrics(value.Changes, (int)_numStarForgeMaximumChanges.Value,
+                value.MatchedTargets, value.TargetCount == 0 ? targets.Count : value.TargetCount);
             AppendStarForgeLog(value.Message, value.IsRecognition ? AdviceReforgeColor : TextDarkColor);
         });
 
@@ -352,26 +379,24 @@ public partial class MainForm
             using var runner = new StarForgeRunner(
                 device.Serial, targets, (int)_numStarForgeMaximumChanges.Value, progress);
             var result = await runner.RunAsync(cancellationToken);
-            _lblStarForgeStats.Text = $"已变更 {result.Changes} 次";
-            _lblStarForgeState.Text = result.Status == StarForgeRunStatus.Matched ? "已命中并停止" : "已达到上限";
-            _lblStarForgeState.ForeColor = result.Status == StarForgeRunStatus.Matched
-                ? AdviceContinueColor
-                : AdviceGambleColor;
+            var matchedTargets = CountMatchedStarForgeTargets(result.Stats, targets);
+            UpdateStarForgeMetrics(result.Changes, (int)_numStarForgeMaximumChanges.Value, matchedTargets, targets.Count);
+            UpdateStatusBadge(_starForgeStatusBadge, _lblStarForgeState,
+                result.Status == StarForgeRunStatus.Matched ? "全部达成" : "达到上限",
+                result.Status == StarForgeRunStatus.Matched ? AutomationBadgeState.Success : AutomationBadgeState.Warning);
             AppendStarForgeLog(result.Message,
                 result.Status == StarForgeRunStatus.Matched ? AdviceContinueColor : AdviceGambleColor);
             UpdateStatus(result.Message);
         }
         catch (OperationCanceledException)
         {
-            _lblStarForgeState.Text = "已停止";
-            _lblStarForgeState.ForeColor = AdviceGambleColor;
+            UpdateStatusBadge(_starForgeStatusBadge, _lblStarForgeState, "用户终止", AutomationBadgeState.Warning);
             AppendStarForgeLog("星之铁匠铺自动变更已由用户停止", AdviceGambleColor);
             UpdateStatus("星之铁匠铺自动变更已停止");
         }
         catch (Exception ex)
         {
-            _lblStarForgeState.Text = "发生错误，已停机";
-            _lblStarForgeState.ForeColor = AdviceGiveUpColor;
+            UpdateStatusBadge(_starForgeStatusBadge, _lblStarForgeState, "异常停机", AutomationBadgeState.Error);
             AppendStarForgeLog(ex.Message, AdviceGiveUpColor);
             WriteDebugLog($"星之铁匠铺自动变更失败：{ex}");
             UpdateStatus($"星之铁匠铺已停止：{ex.Message}");
@@ -407,6 +432,37 @@ public partial class MainForm
 
     private static void UpdateStarForgeRowUnit(StarForgeTargetRow row, string statName)
         => row.Unit.Text = StarForgeRules.IsPercentStat(statName) ? "%" : string.Empty;
+
+    private void UpdateStarForgeMetrics(int changes, int maximum, int matchedTargets, int targetCount)
+    {
+        var safeMaximum = Math.Max(1, maximum);
+        var percentage = Math.Clamp(changes * 100D / safeMaximum, 0, 100);
+        _lblStarForgeStats.Text = $"已变更 {changes} 次";
+        _cardForgeChanges?.SetValue($"{changes} / {maximum}", $"已使用 {percentage:0.#}% 配额");
+        _cardForgeMatch?.SetValue($"{matchedTargets} / {targetCount}",
+            targetCount > 0 && matchedTargets >= targetCount ? "已达成全部目标" : "启用目标匹配数");
+        _cardForgeMatch?.SetValueColor(targetCount > 0 && matchedTargets >= targetCount
+            ? Color.FromArgb(56, 158, 13)
+            : Color.FromArgb(114, 46, 209));
+    }
+
+    private void RefreshStarForgeIdleMetrics()
+    {
+        if (IsStarForging || _cardForgeChanges == null || _cardForgeMatch == null)
+            return;
+        UpdateStarForgeMetrics(
+            0,
+            (int)_numStarForgeMaximumChanges.Value,
+            0,
+            _starForgeRows.Count(row => row.Enabled.Checked));
+    }
+
+    private static int CountMatchedStarForgeTargets(
+        IReadOnlyList<StarForgeStat> stats,
+        IReadOnlyList<StarForgeTarget> targets)
+        => targets.Count(target => stats.Any(stat =>
+            string.Equals(stat.StatName, target.StatName, StringComparison.Ordinal)
+            && stat.Value >= target.MinimumValue));
 
     private void AppendStarForgeLog(string message, Color color)
     {

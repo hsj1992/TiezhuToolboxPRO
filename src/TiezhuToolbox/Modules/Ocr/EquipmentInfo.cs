@@ -31,6 +31,34 @@ public class EquipmentInfo
 
     /// <summary>识别原始文本，用于调试。</summary>
     public string RawText { get; set; } = string.Empty;
+
+    /// <summary>
+    /// 比较会影响界面展示与推荐结果的装备字段，忽略每轮都可能不同的 OCR 调试文本。
+    /// 副属性的强化次数（RollCount）也参与比较：普通背包页与转换页同值不同计数时必须判定为变化，
+    /// 否则转换页补充强化计数后持续识别不会刷新结果。
+    /// </summary>
+    public bool HasSameContent(EquipmentInfo other)
+    {
+        if (other == null ||
+            Level != other.Level ||
+            EnhanceLevel != other.EnhanceLevel ||
+            Quality != other.Quality ||
+            MainStatName != other.MainStatName ||
+            MainStatValue != other.MainStatValue ||
+            SetName != other.SetName ||
+            Math.Abs(Score - other.Score) > 0.001 ||
+            SubStats.Count != other.SubStats.Count)
+        {
+            return false;
+        }
+
+        return SubStats.Zip(other.SubStats).All(pair =>
+            pair.First.Name == pair.Second.Name &&
+            pair.First.Value == pair.Second.Value &&
+            pair.First.EnhanceValue == pair.Second.EnhanceValue &&
+            pair.First.RollCount == pair.Second.RollCount &&
+            pair.First.IsConverted == pair.Second.IsConverted);
+    }
 }
 
 /// <summary>
@@ -47,6 +75,12 @@ public class SubStat
     /// <summary>强化增加值，如“+8%”。</summary>
     public string? EnhanceValue { get; set; }
 
-    /// <summary>该副属性被强化的次数；0 表示初始属性，重铸增量按此值计算。</summary>
+    /// <summary>该副属性被强化的次数；转换页已转换词条的隐藏次数在读出 +15 后按品质总次数还原，重铸增量按此值计算。</summary>
     public int RollCount { get; set; }
+
+    /// <summary>
+    /// 该副属性是否来自转换（含模拟结果）。游戏规则：已转换装备只能再修改这一条词条，
+    /// 其他词条不可再转换；OCR 按副属性同行的循环箭头识别，转换模拟也会标记自己改写的词条。
+    /// </summary>
+    public bool IsConverted { get; set; }
 }

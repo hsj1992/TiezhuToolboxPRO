@@ -81,7 +81,9 @@ public class DigitTemplateMatcher : IDisposable
             return (0, 0);
 
         var preprocessed = ImagePreprocessor.PreprocessDigitRegion(region);
-        var (label, confidence) = MatchTemplate(preprocessed);
+        var (label, confidence) = MatchTemplate(preprocessed,
+            label => int.TryParse(label, System.Globalization.NumberStyles.None,
+                System.Globalization.CultureInfo.InvariantCulture, out var level) && level is >= 10 and <= 100);
         preprocessed.Dispose();
 
         if (int.TryParse(label, out var value))

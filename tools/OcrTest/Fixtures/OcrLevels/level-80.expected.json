@@ -1,0 +1,15 @@
+{
+  "Level": 80,
+  "EnhanceLevel": 15,
+  "Quality": "传说铠甲",
+  "MainStatName": "防御力",
+  "MainStatValue": "285",
+  "SetName": "生命值套装",
+  "Score": 64,
+  "SubStats": [
+    { "Name": "防御力", "Value": "18%", "RollCount": 2 },
+    { "Name": "生命值", "Value": "15%", "RollCount": 1 },
+    { "Name": "速度", "Value": "12", "RollCount": 2 },
+    { "Name": "效果抗性", "Value": "7%", "RollCount": 0 }
+  ]
+}

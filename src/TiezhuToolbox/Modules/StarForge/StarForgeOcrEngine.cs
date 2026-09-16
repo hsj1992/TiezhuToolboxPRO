@@ -18,9 +18,18 @@ public sealed class StarForgeOcrEngine : IDisposable
     public Task<StarForgeRecognition> RecognizeAsync(Bitmap screenshot, CancellationToken cancellationToken)
         => Task.Run(() => Recognize(screenshot, cancellationToken), cancellationToken);
 
+    /// <summary>Recognize 的内存 Mat 重载：接受 3 通道 BGR 帧，避免位图重新编码再解码。</summary>
+    public Task<StarForgeRecognition> RecognizeAsync(Mat screenshot, CancellationToken cancellationToken)
+        => Task.Run(() => RecognizeCore(screenshot, cancellationToken), cancellationToken);
+
     internal StarForgeRecognition Recognize(Bitmap screenshot, CancellationToken cancellationToken = default)
     {
         using var full = BitmapToMat(screenshot);
+        return RecognizeCore(full, cancellationToken);
+    }
+
+    private StarForgeRecognition RecognizeCore(Mat full, CancellationToken cancellationToken)
+    {
         cancellationToken.ThrowIfCancellationRequested();
 
         // 坐标均来自游戏画面的相对位置，可适配相同比例的不同模拟器分辨率。

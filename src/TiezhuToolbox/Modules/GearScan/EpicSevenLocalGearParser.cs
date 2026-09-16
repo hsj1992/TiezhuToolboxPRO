@@ -24,17 +24,20 @@ public sealed class EpicSevenLocalGearParser
     public GearScanResult Parse(
         string pcapngPath,
         int minimumEnhance,
-        GearScanHeroFilter heroFilter = GearScanHeroFilter.All)
+        GearScanHeroFilter heroFilter = GearScanHeroFilter.All,
+        CancellationToken cancellationToken = default)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         if (minimumEnhance is < 0 or > 15)
             throw new ArgumentOutOfRangeException(nameof(minimumEnhance));
 
         Dictionary<string, object?>? accountData = null;
         var storageItems = new List<Dictionary<string, object?>>();
-        foreach (var payload in EpicSevenTransportDecoder.DecodeServerPayloads(pcapngPath))
+        foreach (var payload in EpicSevenTransportDecoder.DecodeServerPayloads(pcapngPath, cancellationToken))
         {
-            var unpacked = Lz4BlockDecoder.DecodeGamePayload(payload);
-            if (new MessagePackReader(unpacked).ReadDocument() is not Dictionary<string, object?> response)
+            cancellationToken.ThrowIfCancellationRequested();
+            var unpacked = Lz4BlockDecoder.DecodeGamePayload(payload, cancellationToken);
+            if (new MessagePackReader(unpacked, cancellationToken).ReadDocument() is not Dictionary<string, object?> response)
                 continue;
             if (response.TryGetValue("account_data", out var accountValue)
                 && accountValue is Dictionary<string, object?> account)
@@ -57,13 +60,20 @@ public sealed class EpicSevenLocalGearParser
         var equipmentIds = new HashSet<string>(StringComparer.Ordinal);
         var inferredLevelItemCount = 0;
         foreach (var raw in equips.Values.OfType<Dictionary<string, object?>>())
+        {
+            cancellationToken.ThrowIfCancellationRequested();
             AddEquipment(items, equipmentIds, raw, storage: false, minimumEnhance, ref inferredLevelItemCount);
+        }
         foreach (var raw in storageItems)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
             AddEquipment(items, equipmentIds, raw, storage: true, minimumEnhance, ref inferredLevelItemCount);
+        }
 
         var heroes = new JsonArray();
         foreach (var raw in units.Values.OfType<Dictionary<string, object?>>())
         {
+            cancellationToken.ThrowIfCancellationRequested();
             var code = GetString(raw, "code");
             if (code == null || !_heroNames.TryGetValue(code, out var name))
                 continue;
@@ -72,6 +82,7 @@ public sealed class EpicSevenLocalGearParser
             heroes.Add(hero);
         }
 
+        cancellationToken.ThrowIfCancellationRequested();
         var responseRoot = new JsonObject
         {
             ["status"] = "SUCCESS",
@@ -82,6 +93,7 @@ public sealed class EpicSevenLocalGearParser
             responseRoot.ToJsonString(new JsonSerializerOptions { WriteIndented = false }),
             minimumEnhance,
             heroFilter);
+        cancellationToken.ThrowIfCancellationRequested();
         if (result.ItemCount == 0)
             throw new InvalidDataException($"解析成功，但没有找到强化等级不低于 +{minimumEnhance} 的装备");
         return result with { InferredLevelItemCount = inferredLevelItemCount };

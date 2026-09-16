@@ -1,0 +1,119 @@
+{
+  "version": "5.0",
+  "note": "规则来自 百里机器人战力标准.xlsx 的“版本 5.0”工作表。装等=攻击%+防御%+生命%+抗性+命中+爆伤*9/8+暴率*9/6+速度*2，并参考 Fribbels 将白字折算为百分比等效；输出、坦克、双效、半肉按表格说明互斥并依序判定。",
+  "score_mode": "baili_v5_rules",
+  "stat_score_weights": {
+    "atk_pct": 1.0,
+    "hp_pct": 1.0,
+    "def_pct": 1.0,
+    "spd": 2.0,
+    "crit": 1.5,
+    "cdmg": 1.125,
+    "eff": 1.0,
+    "res": 1.0,
+    "flat_atk": 0.088718,
+    "flat_def": 0.160968,
+    "flat_hp": 0.017759
+  },
+  "dimensions": {
+    "first_speed": {"label": "一速"},
+    "speed": {"label": "速度"},
+    "dps": {"label": "输出"},
+    "res_bulk": {"label": "抗坦"},
+    "bulk": {"label": "纯肉"},
+    "hybrid_effect": {"label": "双效"},
+    "bruiser": {"label": "半肉"},
+    "future": {"label": "未来可期"}
+  },
+  "exclusive_dimensions": [
+    "dps",
+    "res_bulk",
+    "bulk",
+    "hybrid_effect",
+    "bruiser"
+  ],
+  "score_caps": {
+    "first_speed": {"per_set_slot": 4},
+    "speed": {"per_set_slot": 2},
+    "dps": {"per_set_slot": 4},
+    "res_bulk": {"per_set_slot": 3},
+    "bulk": {"per_set_slot": 3},
+    "hybrid_effect": {"per_set_slot": 999},
+    "bruiser": {"per_set_slot": 999},
+    "future": {"per_set_slot": 0}
+  },
+  "set_groups": {
+    "all": ["*"],
+    "speed": ["set_speed"],
+    "speed_two_piece": ["set_cri", "set_max_hp", "set_def", "set_immunity", "set_penetration", "set_torrent", "set_acc", "set_res", "set_att"],
+    "dps": ["set_speed", "set_cri_dmg", "set_cri", "set_penetration", "set_att", "set_torrent", "set_counter", "set_lifesteal", "set_immunity", "set_revenge", "set_warfare"],
+    "dps_guaranteed": ["set_speed", "set_cri_dmg", "set_penetration", "set_att", "set_torrent", "set_immunity", "set_revenge"],
+    "res_bulk": ["set_speed", "set_max_hp", "set_def", "set_res", "set_protection", "set_counter", "set_immunity", "set_reversal", "set_warfare", "set_pursuit"],
+    "bulk": ["set_speed", "set_max_hp", "set_def", "set_protection", "set_immunity", "set_reversal", "set_warfare"],
+    "eff_bulk": ["set_speed", "set_max_hp", "set_def", "set_acc", "set_immunity", "set_pursuit"],
+    "hybrid_effect": ["set_speed", "set_max_hp", "set_def", "set_acc", "set_res", "set_counter", "set_immunity"],
+    "bruiser_hpdef": ["set_max_hp", "set_def", "set_speed", "set_cri_dmg", "set_counter", "set_injury", "set_immunity", "set_penetration", "set_pursuit", "set_att"],
+    "bruiser": ["set_max_hp", "set_def", "set_speed", "set_cri", "set_cri_dmg", "set_counter", "set_injury", "set_lifesteal", "set_immunity", "set_penetration", "set_revenge"],
+    "bruiser_flat": ["set_max_hp", "set_def", "set_speed", "set_counter", "set_immunity", "set_warfare", "set_pursuit"]
+  },
+  "rules": [
+    {"name": "一速", "dimension": "first_speed", "sets": "all", "slots": ["non_boot"], "main_stats": ["*"], "score_source": "stat", "source_stat": "spd", "effective_stats": ["spd"], "tiers": [{"min": 22, "max": 24, "a": 5, "b": -105}, {"min": 25, "max": 26, "a": 10, "b": -225}, {"min": 27, "a": 20, "b": -490}]},
+
+    {"name": "速度-速度套", "dimension": "speed", "sets": "speed", "slots": ["non_boot"], "main_stats": ["*"], "score_source": "total_score", "min_stats": {"spd": 18}, "effective_stats": ["spd"], "tiers": [{"min": 68, "a": 2, "b": -134}, {"min": 73, "a": 3, "b": -207}, {"min": 78, "a": 4, "b": -285}]},
+    {"name": "速度-2件套", "dimension": "speed", "sets": "speed_two_piece", "slots": ["non_boot"], "main_stats": ["*"], "score_source": "total_score", "min_stats": {"spd": 18}, "effective_stats": ["spd"], "tiers": [{"min": 70, "a": 0.8, "b": -54}, {"min": 75, "a": 1, "b": -69}]},
+
+    {"name": "输出-武器", "dimension": "dps", "sets": "dps", "slots": ["weapon"], "main_stats": ["*"], "score_source": "effective_score", "effective_stats": ["atk_pct", "flat_atk", "crit", "cdmg", "spd"], "tiers": [{"min": 70, "a": 1.4, "b": -97}, {"min": 75, "a": 2, "b": -142}, {"min": 78, "a": 3, "b": -220}]},
+    {"name": "输出-头盔", "dimension": "dps", "sets": "dps", "slots": ["helm"], "main_stats": ["*"], "score_source": "effective_score", "effective_stats": ["atk_pct", "flat_atk", "crit", "cdmg", "spd"], "tiers": [{"min": 70, "a": 1.4, "b": -97}, {"min": 75, "a": 2, "b": -142}, {"min": 78, "a": 3, "b": -220}]},
+    {"name": "输出-衣服", "dimension": "dps", "sets": "dps", "slots": ["armor"], "main_stats": ["*"], "score_source": "effective_score", "effective_stats": ["atk_pct", "flat_atk", "crit", "cdmg", "spd"], "tiers": [{"min": 64, "a": 1.4, "b": -88.6}, {"min": 69, "a": 2, "b": -130}, {"min": 73, "a": 3, "b": -203}]},
+    {"name": "输出-项链", "dimension": "dps", "sets": "dps", "slots": ["neck"], "main_stats": ["暴击", "暴伤"], "score_source": "effective_score", "effective_stats": ["atk_pct", "flat_atk", "crit", "cdmg", "spd"], "tiers": [{"min": 66, "a": 1.5, "b": -98}, {"min": 71, "a": 2.5, "b": -169}, {"min": 74, "a": 4, "b": -280}]},
+    {"name": "输出-戒指", "dimension": "dps", "sets": "dps", "slots": ["ring"], "main_stats": ["攻击%"], "score_source": "effective_score", "effective_stats": ["atk_pct", "flat_atk", "crit", "cdmg", "spd"], "tiers": [{"min": 66, "a": 1.5, "b": -98}, {"min": 71, "a": 2.5, "b": -169}, {"min": 74, "a": 4, "b": -280}]},
+    {"name": "输出-鞋子", "dimension": "dps", "sets": "dps", "slots": ["boot"], "main_stats": ["速度", "攻击%"], "score_source": "effective_score", "effective_stats": ["atk_pct", "flat_atk", "crit", "cdmg", "spd"], "tiers": [{"min": 65, "a": 1.5, "b": -95.5}, {"min": 71, "a": 2.5, "b": -166.5}, {"min": 74, "a": 4, "b": -277.5}]},
+
+    {"name": "输出必爆-武器", "dimension": "dps", "sets": "dps_guaranteed", "slots": ["weapon"], "main_stats": ["*"], "score_source": "effective_score", "effective_stats": ["atk_pct", "flat_atk", "cdmg", "spd"], "tiers": [{"min": 63, "a": 1.5, "b": -92.5}, {"min": 68, "a": 2.5, "b": -160.5}, {"min": 72, "a": 5, "b": -340.5}]},
+    {"name": "输出必爆-头盔", "dimension": "dps", "sets": "dps_guaranteed", "slots": ["helm"], "main_stats": ["*"], "score_source": "effective_score", "effective_stats": ["atk_pct", "flat_atk", "cdmg", "spd"], "tiers": [{"min": 66, "a": 1.5, "b": -97}, {"min": 71, "a": 2.5, "b": -168}, {"min": 75, "a": 5, "b": -355.5}]},
+    {"name": "输出必爆-项链", "dimension": "dps", "sets": "dps_guaranteed", "slots": ["neck"], "main_stats": ["暴伤"], "score_source": "effective_score", "effective_stats": ["atk_pct", "flat_atk", "cdmg", "spd"], "tiers": [{"min": 59, "a": 2, "b": -115.5}, {"min": 63, "a": 3, "b": -178.5}, {"min": 66, "a": 5, "b": -310.5}]},
+    {"name": "输出必爆-戒指", "dimension": "dps", "sets": "dps_guaranteed", "slots": ["ring"], "main_stats": ["攻击%"], "score_source": "effective_score", "effective_stats": ["atk_pct", "flat_atk", "cdmg", "spd"], "tiers": [{"min": 59, "a": 2, "b": -115.5}, {"min": 63, "a": 3, "b": -178.5}, {"min": 66, "a": 5, "b": -310.5}]},
+    {"name": "输出必爆-鞋子", "dimension": "dps", "sets": "dps_guaranteed", "slots": ["boot"], "main_stats": ["速度", "攻击%"], "score_source": "effective_score", "effective_stats": ["atk_pct", "flat_atk", "cdmg", "spd"], "tiers": [{"min": 59, "a": 2, "b": -115.5}, {"min": 63, "a": 3, "b": -178.5}, {"min": 66, "a": 5, "b": -310.5}]},
+
+    {"name": "抗坦-左一", "dimension": "res_bulk", "sets": "res_bulk", "slots": ["weapon"], "main_stats": ["*"], "score_source": "effective_score", "effective_stats": ["hp_pct", "flat_hp", "def_pct", "flat_def", "spd", "res"], "tiers": [{"min": 64, "a": 1.5, "b": -95}, {"min": 70, "a": 2, "b": -130}, {"min": 74, "a": 3, "b": -204}]},
+    {"name": "抗坦-头衣", "dimension": "res_bulk", "sets": "res_bulk", "slots": ["helm", "armor"], "main_stats": ["*"], "score_source": "effective_score", "effective_stats": ["hp_pct", "flat_hp", "def_pct", "flat_def", "spd", "res"], "tiers": [{"min": 70, "a": 1.5, "b": -104}, {"min": 76, "a": 2, "b": -142}, {"min": 79, "a": 3, "b": -221}]},
+    {"name": "抗坦-项链", "dimension": "res_bulk", "sets": "res_bulk", "slots": ["neck"], "main_stats": ["生命%", "防御%"], "score_source": "effective_score", "effective_stats": ["hp_pct", "flat_hp", "def_pct", "flat_def", "spd", "res"], "tiers": [{"min": 64, "a": 1.5, "b": -94}, {"min": 70, "a": 2, "b": -129}, {"min": 74, "a": 3, "b": -203}]},
+    {"name": "抗坦-戒指", "dimension": "res_bulk", "sets": "res_bulk", "slots": ["ring"], "main_stats": ["生命%", "防御%", "抗性"], "score_source": "effective_score", "effective_stats": ["hp_pct", "flat_hp", "def_pct", "flat_def", "spd", "res"], "tiers": [{"min": 64, "a": 1.5, "b": -94}, {"min": 70, "a": 2, "b": -129}, {"min": 74, "a": 3, "b": -203}]},
+    {"name": "抗坦-鞋子", "dimension": "res_bulk", "sets": "res_bulk", "slots": ["boot"], "main_stats": ["生命%", "防御%", "速度"], "score_source": "effective_score", "effective_stats": ["hp_pct", "flat_hp", "def_pct", "flat_def", "spd", "res"], "tiers": [{"min": 64, "a": 1.5, "b": -94}, {"min": 70, "a": 2, "b": -129}, {"min": 74, "a": 3, "b": -203}]},
+
+    {"name": "纯肉-头衣", "dimension": "bulk", "sets": "bulk", "slots": ["helm", "armor"], "main_stats": ["*"], "score_source": "effective_score", "effective_stats": ["hp_pct", "flat_hp", "def_pct", "flat_def", "spd"], "tiers": [{"min": 63, "a": 1.8, "b": -112.4}, {"min": 68, "a": 2, "b": -126}, {"min": 74, "a": 3.5, "b": -237}]},
+    {"name": "纯肉-项链", "dimension": "bulk", "sets": "bulk", "slots": ["neck"], "main_stats": ["生命%"], "score_source": "effective_score", "effective_stats": ["hp_pct", "flat_hp", "def_pct", "flat_def", "spd"], "tiers": [{"min": 58, "a": 1.5, "b": -85}, {"min": 64, "a": 3, "b": -181}, {"min": 70, "a": 5, "b": -321}]},
+    {"name": "纯肉-戒指", "dimension": "bulk", "sets": "bulk", "slots": ["ring"], "main_stats": ["生命%"], "score_source": "effective_score", "effective_stats": ["hp_pct", "flat_hp", "def_pct", "flat_def", "spd"], "tiers": [{"min": 58, "a": 1.5, "b": -85}, {"min": 64, "a": 2.5, "b": -149}, {"min": 68, "a": 5, "b": -319}]},
+    {"name": "纯肉-鞋子", "dimension": "bulk", "sets": "bulk", "slots": ["boot"], "main_stats": ["生命%", "速度"], "score_source": "effective_score", "effective_stats": ["hp_pct", "flat_hp", "def_pct", "flat_def", "spd"], "tiers": [{"min": 58, "a": 1.5, "b": -85}, {"min": 64, "a": 2.5, "b": -149}, {"min": 68, "a": 5, "b": -319}]},
+
+    {"name": "命坦-左一", "dimension": "hybrid_effect", "sets": "eff_bulk", "slots": ["weapon"], "main_stats": ["*"], "score_source": "effective_score", "effective_stats": ["hp_pct", "flat_hp", "def_pct", "flat_def", "spd", "eff"], "tiers": [{"min": 64, "a": 1.5, "b": -95}, {"min": 70, "a": 2, "b": -130}, {"min": 74, "a": 3, "b": -204}]},
+    {"name": "命坦-头衣", "dimension": "hybrid_effect", "sets": "eff_bulk", "slots": ["helm", "armor"], "main_stats": ["*"], "score_source": "effective_score", "effective_stats": ["hp_pct", "flat_hp", "def_pct", "flat_def", "spd", "eff"], "tiers": [{"min": 70, "a": 1.5, "b": -104}, {"min": 76, "a": 2, "b": -142}, {"min": 79, "a": 3, "b": -221}]},
+    {"name": "命坦-项链", "dimension": "hybrid_effect", "sets": "eff_bulk", "slots": ["neck"], "main_stats": ["生命%", "防御%"], "score_source": "effective_score", "effective_stats": ["hp_pct", "flat_hp", "def_pct", "flat_def", "spd", "eff"], "tiers": [{"min": 64, "a": 1.5, "b": -94}, {"min": 70, "a": 2, "b": -129}, {"min": 74, "a": 3, "b": -203}]},
+    {"name": "命坦-戒指", "dimension": "hybrid_effect", "sets": "eff_bulk", "slots": ["ring"], "main_stats": ["生命%", "防御%", "命中"], "score_source": "effective_score", "effective_stats": ["hp_pct", "flat_hp", "def_pct", "flat_def", "spd", "eff"], "tiers": [{"min": 64, "a": 1.5, "b": -94}, {"min": 70, "a": 2, "b": -129}, {"min": 74, "a": 3, "b": -203}]},
+    {"name": "命坦-鞋子", "dimension": "hybrid_effect", "sets": "eff_bulk", "slots": ["boot"], "main_stats": ["速度"], "score_source": "effective_score", "effective_stats": ["hp_pct", "flat_hp", "def_pct", "flat_def", "spd", "eff"], "tiers": [{"min": 64, "a": 1.5, "b": -94}, {"min": 70, "a": 2, "b": -129}, {"min": 74, "a": 3, "b": -203}]},
+
+    {"name": "双效-通用", "dimension": "hybrid_effect", "sets": "hybrid_effect", "slots": ["weapon", "helm", "armor"], "main_stats": ["*"], "score_source": "effective_score", "effective_stats": ["spd", "hp_pct", "def_pct", "flat_def", "res", "eff", "atk_pct"], "requires_effect_signal": true, "tiers": [{"min": 72, "a": 1, "b": -71}, {"min": 75, "a": 2, "b": -146}]},
+    {"name": "双效-项链", "dimension": "hybrid_effect", "sets": "hybrid_effect", "slots": ["neck"], "main_stats": ["生命%", "防御%", "攻击%"], "score_source": "effective_score", "effective_stats": ["spd", "hp_pct", "def_pct", "flat_def", "res", "eff", "atk_pct"], "requires_effect_signal": true, "tiers": [{"min": 72, "a": 1, "b": -71}, {"min": 75, "a": 2, "b": -146}]},
+    {"name": "双效-戒指", "dimension": "hybrid_effect", "sets": "hybrid_effect", "slots": ["ring"], "main_stats": ["生命%", "防御%", "攻击%", "抗性", "命中"], "score_source": "effective_score", "effective_stats": ["spd", "hp_pct", "def_pct", "flat_def", "res", "eff", "atk_pct"], "requires_effect_signal": true, "tiers": [{"min": 72, "a": 1, "b": -71}, {"min": 75, "a": 2, "b": -146}]},
+    {"name": "双效-鞋子", "dimension": "hybrid_effect", "sets": "hybrid_effect", "slots": ["boot"], "main_stats": ["速度"], "score_source": "effective_score", "effective_stats": ["spd", "hp_pct", "def_pct", "flat_def", "res", "eff", "atk_pct"], "requires_effect_signal": true, "tiers": [{"min": 72, "a": 1, "b": -71}, {"min": 75, "a": 2, "b": -146}]},
+
+    {"name": "半肉血防-左三", "dimension": "bruiser", "sets": "bruiser_hpdef", "slots": ["weapon", "helm", "armor"], "main_stats": ["*"], "score_source": "effective_score", "effective_stats": ["crit", "cdmg", "spd", "hp_pct", "def_pct", "flat_def"], "tiers": [{"min": 71, "a": 1, "b": -70}, {"min": 74, "a": 2, "b": -144}, {"min": 77, "a": 3, "b": -221}]},
+    {"name": "半肉血防-项链", "dimension": "bruiser", "sets": "bruiser_hpdef", "slots": ["neck"], "main_stats": ["暴击", "暴伤"], "score_source": "effective_score", "effective_stats": ["crit", "cdmg", "spd", "hp_pct", "def_pct", "flat_def"], "tiers": [{"min": 68, "a": 1, "b": -67}, {"min": 74, "a": 2, "b": -141}, {"min": 77, "a": 4, "b": -295}]},
+    {"name": "半肉血防-戒指", "dimension": "bruiser", "sets": "bruiser_hpdef", "slots": ["ring"], "main_stats": ["生命%", "防御%"], "score_source": "effective_score", "effective_stats": ["crit", "cdmg", "spd", "hp_pct", "def_pct", "flat_def"], "tiers": [{"min": 68, "a": 1, "b": -67}, {"min": 74, "a": 2, "b": -141}, {"min": 77, "a": 4, "b": -295}]},
+    {"name": "半肉血防-鞋子", "dimension": "bruiser", "sets": "bruiser_hpdef", "slots": ["boot"], "main_stats": ["速度"], "score_source": "effective_score", "effective_stats": ["crit", "cdmg", "spd", "hp_pct", "def_pct", "flat_def"], "tiers": [{"min": 68, "a": 1, "b": -67}, {"min": 74, "a": 2, "b": -141}, {"min": 77, "a": 4, "b": -295}]},
+
+    {"name": "半肉-通用", "dimension": "bruiser", "sets": "bruiser", "slots": ["weapon", "helm", "armor"], "main_stats": ["*"], "score_source": "effective_score", "effective_stats": ["atk_pct", "crit", "cdmg", "spd", "hp_pct", "def_pct", "flat_def"], "tiers": [{"min": 72, "a": 1, "b": -71}, {"min": 75, "a": 2, "b": -146}]},
+    {"name": "半肉-项链", "dimension": "bruiser", "sets": "bruiser", "slots": ["neck"], "main_stats": ["暴击", "暴伤"], "score_source": "effective_score", "effective_stats": ["atk_pct", "crit", "cdmg", "spd", "hp_pct", "def_pct", "flat_def"], "tiers": [{"min": 72, "a": 1, "b": -71}, {"min": 75, "a": 2, "b": -146}]},
+    {"name": "半肉-戒指", "dimension": "bruiser", "sets": "bruiser", "slots": ["ring"], "main_stats": ["生命%", "防御%", "攻击%"], "score_source": "effective_score", "effective_stats": ["atk_pct", "crit", "cdmg", "spd", "hp_pct", "def_pct", "flat_def"], "tiers": [{"min": 72, "a": 1, "b": -71}, {"min": 75, "a": 2, "b": -146}]},
+    {"name": "半肉-鞋子", "dimension": "bruiser", "sets": "bruiser", "slots": ["boot"], "main_stats": ["速度"], "score_source": "effective_score", "effective_stats": ["atk_pct", "crit", "cdmg", "spd", "hp_pct", "def_pct", "flat_def"], "tiers": [{"min": 72, "a": 1, "b": -71}, {"min": 75, "a": 2, "b": -146}]},
+
+    {"name": "半肉白字-左一", "dimension": "bruiser", "sets": "bruiser_flat", "slots": ["weapon"], "main_stats": ["*"], "score_source": "effective_score", "effective_stats": ["atk_pct", "flat_atk", "spd", "hp_pct", "flat_hp", "def_pct", "flat_def"], "tiers": [{"min": 65, "a": 1.5, "b": -95}, {"min": 70, "a": 2, "b": -130}, {"min": 74, "a": 3, "b": -204}]},
+    {"name": "半肉白字-头盔", "dimension": "bruiser", "sets": "bruiser_flat", "slots": ["helm"], "main_stats": ["*"], "score_source": "effective_score", "effective_stats": ["atk_pct", "flat_atk", "spd", "hp_pct", "flat_hp", "def_pct", "flat_def"], "tiers": [{"min": 71, "a": 1.5, "b": -104}, {"min": 76, "a": 2, "b": -142}, {"min": 79, "a": 3, "b": -221}]},
+    {"name": "半肉白字-衣服", "dimension": "bruiser", "sets": "bruiser_flat", "slots": ["armor"], "main_stats": ["*"], "score_source": "effective_score", "effective_stats": ["atk_pct", "flat_atk", "spd", "hp_pct", "flat_hp", "def_pct", "flat_def"], "tiers": [{"min": 65, "a": 1.5, "b": -95}, {"min": 70, "a": 2, "b": -130}, {"min": 74, "a": 3, "b": -204}]},
+    {"name": "半肉白字-项链", "dimension": "bruiser", "sets": "bruiser_flat", "slots": ["neck"], "main_stats": ["防御%", "生命%", "攻击%"], "score_source": "effective_score", "effective_stats": ["atk_pct", "flat_atk", "spd", "hp_pct", "flat_hp", "def_pct", "flat_def"], "tiers": [{"min": 67, "a": 1.5, "b": -98}, {"min": 71, "a": 2.5, "b": -169}, {"min": 74, "a": 4, "b": -280}]},
+    {"name": "半肉白字-戒指", "dimension": "bruiser", "sets": "bruiser_flat", "slots": ["ring"], "main_stats": ["生命%", "防御%", "攻击%"], "score_source": "effective_score", "effective_stats": ["atk_pct", "flat_atk", "spd", "hp_pct", "flat_hp", "def_pct", "flat_def"], "tiers": [{"min": 67, "a": 1.5, "b": -98}, {"min": 71, "a": 2.5, "b": -169}, {"min": 74, "a": 4, "b": -280}]},
+    {"name": "半肉白字-鞋子", "dimension": "bruiser", "sets": "bruiser_flat", "slots": ["boot"], "main_stats": ["速度"], "score_source": "effective_score", "effective_stats": ["atk_pct", "flat_atk", "spd", "hp_pct", "flat_hp", "def_pct", "flat_def"], "tiers": [{"min": 67, "a": 1.5, "b": -98}, {"min": 71, "a": 2.5, "b": -169}, {"min": 74, "a": 4, "b": -280}]},
+
+    {"name": "未来可期", "dimension": "future", "sets": "all", "slots": ["*"], "main_stats": ["*"], "score_source": "total_score", "effective_stats": ["atk_pct", "hp_pct", "def_pct", "spd", "crit", "cdmg", "eff", "res", "flat_atk", "flat_hp", "flat_def"], "tiers": [{"min": 75, "a": 0.666667, "b": -49}]}
+  ]
+}

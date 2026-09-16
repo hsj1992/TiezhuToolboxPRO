@@ -15,10 +15,18 @@ public partial class MainForm
     private AntdUI.Checkbox _chkHeroicOnlyGambleSpeed = null!;
     private AntdUI.Checkbox _chkSpeedSetRequiresSpeed = null!;
     private AntdUI.Checkbox _chkCriticalNecklaceMainStatRule = null!;
+    private AntdUI.Checkbox _chkSimulateConversionStone = null!;
+    private AntdUI.InputNumber _numConversionStonePercent = null!;
+    private AntdUI.Checkbox _chkConversionPreferProfileScore = null!;
     private Label _lblAutoDevice = null!;
     private Label _lblAutoState = null!;
     private Label _lblAutoStats = null!;
     private RichTextBox _autoLog = null!;
+    private MetricCard _cardProcessed = null!;
+    private MetricCard _cardEnhanced = null!;
+    private MetricCard _cardSold = null!;
+    private MetricCard _cardExtracted = null!;
+    private StatusBadgePanel _autoStatusBadge = null!;
     private CancellationTokenSource? _autoEnhanceCancellation;
 
     private bool IsAutoEnhancing => _autoEnhanceCancellation != null;
@@ -31,10 +39,11 @@ public partial class MainForm
             BackColor = Color.FromArgb(245, 246, 248),
             Padding = new Padding(24),
             ColumnCount = 1,
-            RowCount = 2,
+            RowCount = 3,
         };
         host.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         host.RowStyles.Add(new RowStyle(SizeType.Absolute, 176));
+        host.RowStyles.Add(new RowStyle(SizeType.Absolute, 100));
         host.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
 
         var controlCard = new Panel
@@ -149,10 +158,10 @@ public partial class MainForm
         {
             Text = "未开始",
             ForeColor = AdviceNoneColor,
-            Dock = DockStyle.Left,
-            Width = 150,
             TextAlign = ContentAlignment.MiddleLeft,
         };
+        _autoStatusBadge = CreateStatusBadge(_lblAutoState, 126);
+        UpdateStatusBadge(_autoStatusBadge, _lblAutoState, "未开始", AutomationBadgeState.Idle);
         _lblAutoStats = new Label
         {
             Text = "已处理 0 · 强化装备 0 · 出售 0 · 分解 0",
@@ -181,7 +190,7 @@ public partial class MainForm
                 ScalePixel(250),
                 _btnAutoClearLog.Left - _lblAutoStats.Width - ScalePixel(8));
         };
-        logHeader.Controls.AddRange(new Control[] { logTitle, _lblAutoState, _lblAutoStats, _btnAutoClearLog });
+        logHeader.Controls.AddRange(new Control[] { logTitle, _autoStatusBadge, _lblAutoStats, _btnAutoClearLog });
 
         _autoLog = new RichTextBox
         {
@@ -198,14 +207,29 @@ public partial class MainForm
         logCard.Controls.Add(_autoLog);
         logCard.Controls.Add(logHeader);
 
+        var metricGrid = CreateMetricGrid(4);
+        _cardProcessed = new MetricCard("总处理量", Color.FromArgb(31, 31, 31));
+        _cardEnhanced = new MetricCard("强化保留", Color.FromArgb(82, 196, 26));
+        _cardSold = new MetricCard("自动出售", Color.FromArgb(250, 140, 22));
+        _cardExtracted = new MetricCard("自动分解", Color.FromArgb(114, 46, 209)) { Margin = Padding.Empty };
+        metricGrid.Controls.Add(_cardProcessed, 0, 0);
+        metricGrid.Controls.Add(_cardEnhanced, 1, 0);
+        metricGrid.Controls.Add(_cardSold, 2, 0);
+        metricGrid.Controls.Add(_cardExtracted, 3, 0);
+        UpdateAutoMetrics(0, 0, 0, 0);
+
         host.Controls.Add(controlCard, 0, 0);
-        host.Controls.Add(logCard, 0, 1);
+        host.Controls.Add(metricGrid, 0, 1);
+        host.Controls.Add(logCard, 0, 2);
         return host;
     }
 
     private async void btnAutoStart_Click(object? sender, EventArgs e)
     {
-        if (IsAutomationRunning)
+        if (_shutdownRequested)
+            return;
+        using var operation = TrackOperation();
+        if (IsAutomationRunning || _isAdbBusy)
             return;
 
         var deviceIndex = comboDevices.SelectedIndex;
@@ -245,9 +269,11 @@ public partial class MainForm
         _chkHeroicOnlyGambleSpeed.Enabled = false;
         _chkSpeedSetRequiresSpeed.Enabled = false;
         _chkCriticalNecklaceMainStatRule.Enabled = false;
+        _chkSimulateConversionStone.Enabled = false;
+        _numConversionStonePercent.Enabled = false;
+        _chkConversionPreferProfileScore.Enabled = false;
         _lblAutoDevice.Text = $"设备：{device.Serial}";
-        _lblAutoState.Text = "运行中";
-        _lblAutoState.ForeColor = AdviceContinueColor;
+        UpdateStatusBadge(_autoStatusBadge, _lblAutoState, "运行中", AutomationBadgeState.Running);
         ApplyRecognitionAvailability(showHotKeySuccess: false);
 
         var options = AutoEnhancementOptions.CreateDefault(
@@ -261,11 +287,14 @@ public partial class MainForm
             _chkHeroicOnlyGambleSpeed.Checked,
             _chkSpeedSetRequiresSpeed.Checked,
             _chkCriticalNecklaceMainStatRule.Checked,
-            _disabledDemandProfiles);
+            _disabledDemandProfiles,
+            _chkSimulateConversionStone.Checked,
+            _chkConversionPreferProfileScore.Checked, (int)_numConversionStonePercent.Value);
         var progress = new Progress<AutoEnhancementProgress>(value =>
         {
+            if (_shutdownRequested || IsDisposed || Disposing) return;
             AppendAutoLog(value.Level, value.Message);
-            _lblAutoStats.Text = $"已处理 {value.Processed} · 强化装备 {value.Enhanced} · 出售 {value.Sold} · 分解 {value.Extracted}";
+            UpdateAutoMetrics(value.Processed, value.Enhanced, value.Sold, value.Extracted);
         });
         var templateDir = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Assets", "Templates");
         AutoEnhancementRunner? runner = null;
@@ -274,22 +303,21 @@ public partial class MainForm
         {
             runner = new AutoEnhancementRunner(device.Serial, templateDir, options, progress);
             var result = await runner.RunAsync(cancellationToken);
-            _lblAutoStats.Text = $"已处理 {result.Processed} · 强化装备 {result.Enhanced} · 出售 {result.Sold} · 分解 {result.Extracted}";
-            _lblAutoState.Text = result.StoppedForValuableEquipment ? "已安全停止" : "已完成";
-            _lblAutoState.ForeColor = result.StoppedForValuableEquipment ? AdviceGambleColor : AdviceContinueColor;
+            UpdateAutoMetrics(result.Processed, result.Enhanced, result.Sold, result.Extracted);
+            UpdateStatusBadge(_autoStatusBadge, _lblAutoState,
+                result.StoppedForValuableEquipment ? "保留停机" : "已完成",
+                AutomationBadgeState.Success);
             UpdateStatus(result.Message);
         }
         catch (OperationCanceledException)
         {
-            _lblAutoState.Text = "已停止";
-            _lblAutoState.ForeColor = AdviceGambleColor;
+            UpdateStatusBadge(_autoStatusBadge, _lblAutoState, "用户终止", AutomationBadgeState.Warning);
             AppendAutoLog(AutoEnhancementLogLevel.Warning, "自动强化已由用户停止");
             UpdateStatus("自动强化已停止");
         }
         catch (Exception ex)
         {
-            _lblAutoState.Text = "发生错误，已停机";
-            _lblAutoState.ForeColor = AdviceGiveUpColor;
+            UpdateStatusBadge(_autoStatusBadge, _lblAutoState, "异常停机", AutomationBadgeState.Error);
             AppendAutoLog(AutoEnhancementLogLevel.Error, ex.Message);
             WriteDebugLog($"自动强化失败：{ex}");
             UpdateStatus($"自动强化已停止：{ex.Message}");
@@ -315,7 +343,17 @@ public partial class MainForm
                 _chkHeroicOnlyGambleSpeed.Enabled = true;
                 _chkSpeedSetRequiresSpeed.Enabled = true;
                 _chkCriticalNecklaceMainStatRule.Enabled = true;
+                _chkSimulateConversionStone.Enabled = true;
+                _numConversionStonePercent.Enabled = true;
+                _chkConversionPreferProfileScore.Enabled = true;
                 ApplyRecognitionAvailability(showHotKeySuccess: false);
+            }
+
+            if (!_shutdownRequested && !IsDisposed && !Disposing)
+            {
+                if (CompletionAlert.ResolveSoundPath() == null)
+                    AppendAutoLog(AutoEnhancementLogLevel.Warning, "未找到完成提示音 Assets/Sound/音效.mp3");
+                CompletionAlert.Notify(this);
             }
         }
     }
@@ -327,8 +365,7 @@ public partial class MainForm
 
     private void AppendAutoEnhancementSummary(AutoEnhancementSummary summary)
     {
-        _lblAutoStats.Text =
-            $"已处理 {summary.Processed} · 强化装备 {summary.Enhanced} · 出售 {summary.Sold} · 分解 {summary.Extracted}";
+        UpdateAutoMetrics(summary.Processed, summary.Enhanced, summary.Sold, summary.Extracted);
         AppendAutoLog(
             AutoEnhancementLogLevel.Success,
             $"任务详情：共处理 {summary.Processed} 件装备，强化了 {summary.Enhanced} 件，" +
@@ -349,6 +386,15 @@ public partial class MainForm
                 $"{i + 1}. 套装：{equipment.SetName}；部位：{equipment.Part}；" +
                 $"副属性：{string.Join("，", equipment.SubStats)}");
         }
+    }
+
+    private void UpdateAutoMetrics(int processed, int enhanced, int sold, int extracted)
+    {
+        _lblAutoStats.Text = $"已处理 {processed} · 强化装备 {enhanced} · 出售 {sold} · 分解 {extracted}";
+        _cardProcessed?.SetValue(processed.ToString());
+        _cardEnhanced?.SetValue(enhanced.ToString());
+        _cardSold?.SetValue(sold.ToString());
+        _cardExtracted?.SetValue(extracted.ToString());
     }
 
     private void AppendAutoLog(AutoEnhancementLogLevel level, string message)

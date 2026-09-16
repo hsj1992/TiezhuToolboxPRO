@@ -1,0 +1,53 @@
+基准配置：样本 11 张，预热 2 次，测量 30 次（串行、单进程）
+运行时：9.0.19，处理器 16 个
+
+  backpack-locked.png
+    文件入口: 冷启 1347.3 ms | p50 722.6 | p95 850.6 | min 654.3 | max 993.0 | 分配 127578 KiB/次
+    det 2.0 次/张, rec 75.0 次/张, 解码 1.0 次/张, 内存入口均值 762.6 ms
+    评估: Match 0.000 ms（0 KiB）| ScoreProfiles 0.000 ms（0 KiB）| 转换模拟 0.000 ms（0 KiB）
+  backpack-unlocked-ring.png
+    文件入口: 冷启 450.5 ms | p50 435.1 | p95 539.9 | min 370.7 | max 575.5 | 分配 68461 KiB/次
+    det 2.0 次/张, rec 36.0 次/张, 解码 1.0 次/张, 内存入口均值 382.1 ms
+    评估: Match 0.000 ms（0 KiB）| ScoreProfiles 0.000 ms（0 KiB）| 转换模拟 0.000 ms（0 KiB）
+  backpack-unlocked.png
+    文件入口: 冷启 884.4 ms | p50 824.7 | p95 966.3 | min 731.2 | max 979.9 | 分配 125040 KiB/次
+    det 2.0 次/张, rec 74.0 次/张, 解码 1.0 次/张, 内存入口均值 841.6 ms
+    评估: Match 0.003 ms（0 KiB）| ScoreProfiles 0.000 ms（0 KiB）| 转换模拟 0.000 ms（0 KiB）
+  before-reforge.png
+    文件入口: 冷启 603.7 ms | p50 563.3 | p95 645.4 | min 455.1 | max 670.8 | 分配 88016 KiB/次
+    det 2.0 次/张, rec 27.0 次/张, 解码 1.0 次/张, 内存入口均值 535.1 ms
+    评估: Match 2.607 ms（236 KiB）| ScoreProfiles 0.090 ms（41 KiB）| 转换模拟 0.455 ms（173 KiB）
+  converted-hidden-roll.png
+    文件入口: 冷启 588.8 ms | p50 593.5 | p95 683.3 | min 484.8 | max 684.6 | 分配 95633 KiB/次
+    det 3.0 次/张, rec 30.0 次/张, 解码 1.0 次/张, 内存入口均值 510.5 ms
+    评估: Match 2.878 ms（225 KiB）| ScoreProfiles 0.101 ms（40 KiB）| 转换模拟 0.345 ms（167 KiB）
+  converted.png
+    文件入口: 冷启 390.5 ms | p50 423.3 | p95 741.7 | min 368.5 | max 821.2 | 分配 94204 KiB/次
+    det 3.0 次/张, rec 30.0 次/张, 解码 1.0 次/张, 内存入口均值 610.6 ms
+    评估: Match 4.098 ms（183 KiB）| ScoreProfiles 0.049 ms（30 KiB）| 转换模拟 0.335 ms（157 KiB）
+  enhance-locked.png
+    文件入口: 冷启 511.2 ms | p50 507.1 | p95 764.7 | min 410.1 | max 813.9 | 分配 71017 KiB/次
+    det 2.0 次/张, rec 22.0 次/张, 解码 1.0 次/张, 内存入口均值 447.4 ms
+    评估: Match 7.761 ms（1029 KiB）| ScoreProfiles 0.069 ms（104 KiB）| 转换模拟 0.440 ms（530 KiB）
+  unconverted.png
+    文件入口: 冷启 418.2 ms | p50 489.1 | p95 591.8 | min 427.3 | max 614.1 | 分配 88835 KiB/次
+    det 2.0 次/张, rec 29.0 次/张, 解码 1.0 次/张, 内存入口均值 483.5 ms
+    评估: Match 2.080 ms（198 KiB）| ScoreProfiles 0.091 ms（54 KiB）| 转换模拟 0.528 ms（384 KiB）
+  level-80.png
+    文件入口: 冷启 607.1 ms | p50 505.7 | p95 646.0 | min 384.1 | max 653.9 | 分配 87409 KiB/次
+    det 2.0 次/张, rec 28.0 次/张, 解码 1.0 次/张, 内存入口均值 587.3 ms
+    评估: Match 3.492 ms（338 KiB）| ScoreProfiles 0.049 ms（51 KiB）| 转换模拟 0.486 ms（415 KiB）
+  level-90-locked.png
+    文件入口: 冷启 722.5 ms | p50 545.4 | p95 665.9 | min 458.3 | max 690.2 | 分配 100509 KiB/次
+    det 3.0 次/张, rec 29.0 次/张, 解码 1.0 次/张, 内存入口均值 532.9 ms
+    评估: Match 1.503 ms（201 KiB）| ScoreProfiles 0.061 ms（51 KiB）| 转换模拟 0.725 ms（578 KiB）
+  level-90-red-badge.png
+    文件入口: 冷启 403.4 ms | p50 450.4 | p95 500.9 | min 396.7 | max 507.0 | 分配 88353 KiB/次
+    det 2.0 次/张, rec 28.0 次/张, 解码 1.0 次/张, 内存入口均值 466.1 ms
+    评估: Match 3.368 ms（408 KiB）| ScoreProfiles 0.107 ms（94 KiB）| 转换模拟 0.690 ms（844 KiB）
+
+已写入基准 JSON：D:\TiezhuToolboxPRO\benchmarks\baseline-2026-09-12\benchmark.json
+
+进程级分段累计（含预热；各段相互嵌套，求和不等于墙钟时间）：
+  模型初始化 1 次 488 ms | 解码 363 次 8592 ms | 页面检测 132 次 6050 ms
+  det 1650 次 90906 ms | rec 26928 次 304752 ms | 解析 726 次 400246 ms

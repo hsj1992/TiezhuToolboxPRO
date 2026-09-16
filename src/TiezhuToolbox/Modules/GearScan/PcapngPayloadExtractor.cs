@@ -58,8 +58,9 @@ public static class PcapngPayloadExtractor
             .ToArray();
     }
 
-    public static IReadOnlyList<CapturedTcpSegment> ReadTcpSegments(string path)
+    public static IReadOnlyList<CapturedTcpSegment> ReadTcpSegments(string path, CancellationToken cancellationToken = default)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         using var stream = File.OpenRead(path);
         using var reader = new BinaryReader(stream);
         var interfaces = new List<ushort>();
@@ -70,6 +71,7 @@ public static class PcapngPayloadExtractor
 
         while (stream.Position + 12 <= stream.Length)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             var header = reader.ReadBytes(8);
             if (header.Length != 8)
                 break;

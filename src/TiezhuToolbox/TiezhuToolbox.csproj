@@ -12,10 +12,8 @@
     <Product>铁柱工具箱PRO</Product>
     <Version>1.0.8</Version>
     <ApplicationIcon>Assets\AppIcon.ico</ApplicationIcon>
-    <PublishSingleFile>true</PublishSingleFile>
-    <SelfContained Condition="'$(Configuration)' == 'Release'">true</SelfContained>
-    <RuntimeIdentifier Condition="'$(Configuration)' == 'Release'">win-x64</RuntimeIdentifier>
-    <IncludeAllContentForSelfExtract>true</IncludeAllContentForSelfExtract>
+    <!-- 自包含、运行标识与单文件属性只属于发布：统一放在 Properties/PublishProfiles/win-x64.pubxml，
+         普通 dotnet build 不再携带，避免引用本项目的可执行测试工程触发 NETSDK1151。 -->
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
 
@@ -26,6 +24,7 @@
 
   <ItemGroup>
     <EmbeddedResource Include="Assets\AppIcon.ico" LogicalName="TiezhuToolbox.AppIcon.ico" />
+    <EmbeddedResource Include="Assets\Scoring\baili-v5-0809.json" LogicalName="TiezhuToolbox.BailiV5" />
 
     <PackageReference Include="AntdUI" Version="2.4.3" />
     <PackageReference Include="Microsoft.ML.OnnxRuntime" Version="1.27.1" />
@@ -44,6 +43,9 @@
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </None>
     <None Update="Assets\**\*.json">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
+    <None Update="Assets\**\*.mp3">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </None>
   </ItemGroup>

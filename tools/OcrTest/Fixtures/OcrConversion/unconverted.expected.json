@@ -1,0 +1,15 @@
+{
+  "Level": 88,
+  "EnhanceLevel": 15,
+  "Quality": "传说戒指",
+  "MainStatName": "攻击力",
+  "MainStatValue": "65%",
+  "SetName": "暴击套装",
+  "Score": 59.62,
+  "SubStats": [
+    { "Name": "防御力", "Value": "13%", "RollCount": 1 },
+    { "Name": "速度", "Value": "4", "RollCount": 0 },
+    { "Name": "暴击率", "Value": "13%", "RollCount": 2 },
+    { "Name": "暴击伤害", "Value": "17%", "RollCount": 2 }
+  ]
+}

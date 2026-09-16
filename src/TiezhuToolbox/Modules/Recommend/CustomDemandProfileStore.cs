@@ -48,10 +48,14 @@ public sealed class CustomDemandProfileStore
     private static readonly Lazy<CustomDemandProfileStore> LazyInstance =
         new(() => new CustomDemandProfileStore());
     private readonly List<CustomDemandProfile> _profiles = new();
+    private long _dataVersion;
 
     public static CustomDemandProfileStore Instance => LazyInstance.Value;
     public IReadOnlyList<CustomDemandProfile> Profiles => _profiles.Select(Clone).ToList();
     public string ErrorMessage { get; private set; } = string.Empty;
+
+    /// <summary>手动子类数据版本：每次成功修改递增，供上层评估缓存判定数据是否变更。</summary>
+    public long DataVersion => Interlocked.Read(ref _dataVersion);
 
     private CustomDemandProfileStore() => Load();
 
@@ -85,6 +89,7 @@ public sealed class CustomDemandProfileStore
         try
         {
             Save();
+            Interlocked.Increment(ref _dataVersion);
         }
         catch
         {
@@ -107,6 +112,7 @@ public sealed class CustomDemandProfileStore
         try
         {
             Save();
+            Interlocked.Increment(ref _dataVersion);
         }
         catch
         {
@@ -127,6 +133,7 @@ public sealed class CustomDemandProfileStore
         try
         {
             Save();
+            Interlocked.Increment(ref _dataVersion);
         }
         catch
         {

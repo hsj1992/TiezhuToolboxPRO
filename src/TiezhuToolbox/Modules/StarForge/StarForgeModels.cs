@@ -33,4 +33,9 @@ public sealed record StarForgeRunResult(
     IReadOnlyList<StarForgeStat> Stats,
     string Message);
 
-public sealed record StarForgeProgress(int Changes, string Message, bool IsRecognition = false);
+public sealed record StarForgeProgress(
+    int Changes,
+    string Message,
+    bool IsRecognition = false,
+    int MatchedTargets = 0,
+    int TargetCount = 0);

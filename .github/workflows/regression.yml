@@ -1,0 +1,30 @@
+name: 核心回归
+
+on:
+  pull_request:
+  push:
+    branches: [main, master]
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  regression:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "9.0.x"
+      - name: 编译主程序与回归工具
+        run: dotnet build tools/OcrTest/OcrTest.csproj --configuration Release
+      - name: 算法、数据、扫描与任务生命周期回归
+        shell: pwsh
+        run: |
+          foreach ($mode in @('--synthetic', '--demand-data', '--gear-scan', '--process-timeout', '--config-smoke', '--lifetime-smoke', '--notify-smoke', '--ocr-conversion')) {
+            dotnet run --project tools/OcrTest --configuration Release --no-build -- $mode
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+      - name: 固定截图逐字段回归
+        run: dotnet run --project tools/OcrTest --configuration Release --no-build

@@ -19,11 +19,15 @@ public static class EpicSevenTransportDecoder
         "042BE0BA4C708DE8EBB52059B2059C9BFE90D8923DF74B43911BBC00BB6BFA");
 
     public static IReadOnlyList<byte[]> DecodeServerPayloads(string pcapngPath, params ushort[] serverPorts)
+        => DecodeServerPayloads(pcapngPath, CancellationToken.None, serverPorts);
+
+    public static IReadOnlyList<byte[]> DecodeServerPayloads(string pcapngPath, CancellationToken cancellationToken, params ushort[] serverPorts)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         IReadOnlySet<ushort> ports = serverPorts.Length == 0
             ? DefaultServerPorts
             : new HashSet<ushort>(serverPorts);
-        var segments = PcapngPayloadExtractor.ReadTcpSegments(pcapngPath)
+        var segments = PcapngPayloadExtractor.ReadTcpSegments(pcapngPath, cancellationToken)
             .Where(segment => ports.Contains(segment.SourcePort) && segment.Payload.Length > 0)
             .GroupBy(segment => new Direction(
                 segment.SourceAddress,
@@ -34,18 +38,20 @@ public static class EpicSevenTransportDecoder
         var result = new List<byte[]>();
         foreach (var direction in segments)
         {
-            var stream = Reassemble(direction);
-            result.AddRange(DecodeStream(stream));
+            cancellationToken.ThrowIfCancellationRequested();
+            var stream = Reassemble(direction, cancellationToken);
+            result.AddRange(DecodeStream(stream, cancellationToken));
         }
         return result;
     }
 
-    public static IReadOnlyList<byte[]> DecodeStream(ReadOnlySpan<byte> stream)
+    public static IReadOnlyList<byte[]> DecodeStream(ReadOnlySpan<byte> stream, CancellationToken cancellationToken = default)
     {
         var packets = new List<byte[]>();
         var cursor = 0;
         while (cursor + 4 <= stream.Length)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             var xorOffset = stream[cursor];
             var lengthHigh = Transform(stream[cursor + 1], xorOffset, 0);
             var lengthMiddle = Transform(stream[cursor + 2], xorOffset, 1);
@@ -72,7 +78,7 @@ public static class EpicSevenTransportDecoder
     private static int Transform(byte value, byte xorOffset, int relativeOffset) =>
         xorOffset == 0 ? value : value ^ XorKey[(xorOffset + relativeOffset) % XorKey.Length];
 
-    private static byte[] Reassemble(IEnumerable<PcapngPayloadExtractor.CapturedTcpSegment> source)
+    private static byte[] Reassemble(IEnumerable<PcapngPayloadExtractor.CapturedTcpSegment> source, CancellationToken cancellationToken)
     {
         var ordered = source.OrderBy(segment => segment.Sequence).ToArray();
         if (ordered.Length == 0)
@@ -82,6 +88,7 @@ public static class EpicSevenTransportDecoder
         var nextSequence = ordered[0].Sequence;
         foreach (var segment in ordered)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             if (segment.Sequence > nextSequence)
                 throw new InvalidDataException($"TCP 响应存在缺口：期望序号 {nextSequence}，实际为 {segment.Sequence}。");
 

@@ -1,0 +1,15 @@
+{
+  "Level": 90,
+  "EnhanceLevel": 15,
+  "Quality": "传说武器",
+  "MainStatName": "攻击力",
+  "MainStatValue": "525",
+  "SetName": "破灭套装",
+  "Score": 62.38,
+  "SubStats": [
+    { "Name": "暴击伤害", "Value": "11%", "RollCount": 1 },
+    { "Name": "速度", "Value": "8", "RollCount": 1 },
+    { "Name": "效果命中", "Value": "10%", "RollCount": 1, "IsConverted": true },
+    { "Name": "生命值", "Value": "24%", "RollCount": 2 }
+  ]
+}

@@ -15,11 +15,56 @@ public static class SetProfileMatcher
         bool IsMain);
     private sealed record ScoreResult(double Score, List<string> MatchedStats, double MainEffectiveValue);
 
-    /// <summary>按匹配度返回当前套装最适合的属性子类。</summary>
+    /// <summary>
+    /// 轻量子类评分结果：不含英雄配装列表。转换模拟、建议门槛等只需要分数与权重的场景
+    /// 应使用 <see cref="ScoreProfiles"/>，避免为每个子类生成并排序全部英雄推荐。
+    /// </summary>
+    public sealed record ProfileScoreEntry(
+        string SetCode,
+        string SetName,
+        string ProfileId,
+        string ProfileName,
+        double Score,
+        double DemandWeight,
+        List<string> MatchedStats,
+        string MainStatContribution,
+        DemandProfile Profile);
+
+    /// <summary>按匹配度返回当前套装最适合的属性子类（轻量评分，不含英雄配装）。</summary>
+    public static IReadOnlyList<ProfileScoreEntry> ScoreProfiles(
+        EquipmentInfo info,
+        int top = 5,
+        IReadOnlySet<string>? disabledProfileKeys = null,
+        bool necklaceMainStatRule = false)
+    {
+        var database = DemandDatabase.Instance;
+        if (!database.IsLoaded)
+            return Array.Empty<ProfileScoreEntry>();
+
+        var set = database.FindSet(info.SetName);
+        return set == null
+            ? Array.Empty<ProfileScoreEntry>()
+            : ScoreProfiles(info, set, top, disabledProfileKeys, necklaceMainStatRule);
+    }
+
+    /// <summary>使用指定套装数据做轻量子类评分，供回归测试使用。</summary>
+    public static IReadOnlyList<ProfileScoreEntry> ScoreProfiles(
+        EquipmentInfo info,
+        DemandSet set,
+        int top = 5,
+        IReadOnlySet<string>? disabledProfileKeys = null,
+        bool necklaceMainStatRule = false)
+    {
+        var scored = ScoreProfilesCore(info, set, GetProfiles(set), top, disabledProfileKeys, necklaceMainStatRule);
+        return scored == null ? Array.Empty<ProfileScoreEntry>() : scored.Value.Entries;
+    }
+
+    /// <summary>按匹配度返回当前套装最适合的属性子类（含英雄配装列表）。</summary>
     public static IReadOnlyList<SetProfileRecommendation> Match(
         EquipmentInfo info,
         int top = 5,
-        IReadOnlySet<string>? disabledProfileKeys = null)
+        IReadOnlySet<string>? disabledProfileKeys = null,
+        bool necklaceMainStatRule = false)
     {
         var database = DemandDatabase.Instance;
         if (!database.IsLoaded)
@@ -28,7 +73,7 @@ public static class SetProfileMatcher
         var set = database.FindSet(info.SetName);
         return set == null
             ? Array.Empty<SetProfileRecommendation>()
-            : MatchProfiles(info, set, GetProfiles(set), top, disabledProfileKeys);
+            : MatchProfiles(info, set, GetProfiles(set), top, disabledProfileKeys, necklaceMainStatRule);
     }
 
     /// <summary>使用指定套装数据匹配，供回归测试使用。</summary>
@@ -36,8 +81,9 @@ public static class SetProfileMatcher
         EquipmentInfo info,
         DemandSet set,
         int top = 5,
-        IReadOnlySet<string>? disabledProfileKeys = null)
-        => MatchProfiles(info, set, set.Profiles, top, disabledProfileKeys);
+        IReadOnlySet<string>? disabledProfileKeys = null,
+        bool necklaceMainStatRule = false)
+        => MatchProfiles(info, set, set.Profiles, top, disabledProfileKeys, necklaceMainStatRule);
 
     /// <summary>取得内置子类及已启用的手动子类；手动数据始终保留在独立存储中。</summary>
     public static IReadOnlyList<DemandProfile> GetProfiles(
@@ -74,75 +120,118 @@ public static class SetProfileMatcher
         DemandSet set,
         IReadOnlyList<DemandProfile> profiles,
         int top,
-        IReadOnlySet<string>? disabledProfileKeys)
+        IReadOnlySet<string>? disabledProfileKeys,
+        bool necklaceMainStatRule)
+    {
+        var scored = ScoreProfilesCore(info, set, profiles, top, disabledProfileKeys, necklaceMainStatRule);
+        if (scored == null)
+            return Array.Empty<SetProfileRecommendation>();
+
+        // 只为真正展示的前 N 个子类生成英雄配装列表，其余子类不再承担英雄评分与排序。
+        var (entries, components, slotCount) = scored.Value;
+        return entries
+            .Select(entry => new SetProfileRecommendation
+            {
+                SetCode = entry.SetCode,
+                SetName = entry.SetName,
+                ProfileId = entry.ProfileId,
+                ProfileName = entry.ProfileName,
+                Score = entry.Score,
+                DemandWeight = entry.DemandWeight,
+                MatchedStats = entry.MatchedStats,
+                MainStatContribution = entry.MainStatContribution,
+                Heroes = BuildHeroRecommendations(entry.Profile, components, slotCount),
+            })
+            .ToList();
+    }
+
+    /// <summary>
+    /// 轻量子类评分主流程：返回排序并截取后的子类评分，附带英雄评分所需的组件上下文。
+    /// 返回 null 表示部位或属性上下文不足以参与匹配。
+    /// </summary>
+    private static (List<ProfileScoreEntry> Entries, List<ScoreComponent> Components, int SlotCount)?
+        ScoreProfilesCore(
+            EquipmentInfo info,
+            DemandSet set,
+            IReadOnlyList<DemandProfile> profiles,
+            int top,
+            IReadOnlySet<string>? disabledProfileKeys,
+            bool necklaceMainStatRule)
     {
         if (profiles.Count == 0 || top <= 0)
-            return Array.Empty<SetProfileRecommendation>();
+            return null;
 
         var part = EquipmentRules.DetectPart(info.Quality);
         if (part == EquipmentPart.Unknown)
-            return Array.Empty<SetProfileRecommendation>();
+            return null;
 
         var components = BuildComponents(info, part, out var mainStatText);
         if (components == null || components.Count == 0)
-            return Array.Empty<SetProfileRecommendation>();
+            return null;
 
         var slotCount = info.SubStats.Count(stat => !string.IsNullOrWhiteSpace(stat.Name));
         if (part is EquipmentPart.Necklace or EquipmentPart.Ring or EquipmentPart.Boots)
             slotCount++;
         if (slotCount <= 0)
-            return Array.Empty<SetProfileRecommendation>();
+            return null;
 
-        return profiles
+        var entries = profiles
             .Where(profile => disabledProfileKeys == null
                               || !disabledProfileKeys.Contains(CreateProfileKey(set.Code, profile.Id)))
+            .Where(profile => !necklaceMainStatRule
+                              || NecklaceMainStatRules.Evaluate(info, set.Code, profile).IsAllowed)
             .Select(profile =>
             {
                 var aggregate = Calculate(profile.Stats, profile.Weights, components, slotCount);
-                var heroes = profile.Heroes.Select(hero =>
-                    {
-                        var result = Calculate(profile.Stats, hero.Weights, components, slotCount);
-                        return new HeroBuildRecommendation
-                        {
-                            Code = hero.Code,
-                            Name = hero.Name,
-                            ComboName = hero.ComboName,
-                            Score = result.Score,
-                            SampleShare = hero.SampleShare,
-                            DemandContribution = hero.DemandContribution,
-                            MatchedStats = result.MatchedStats,
-                            AvatarPath = DemandDatabase.GetAvatarPath(hero.Code),
-                        };
-                    })
-                    .OrderByDescending(hero => hero.Score)
-                    .ThenByDescending(hero => hero.DemandContribution)
-                    .ThenBy(hero => hero.Name, StringComparer.CurrentCulture)
-                    .ThenBy(hero => hero.ComboName, StringComparer.CurrentCulture)
-                    .ToList();
-
                 var mainContribution = components.FirstOrDefault(component => component.IsMain) is not null
                     ? $"{mainStatText}；对子类有效价值 {aggregate.MainEffectiveValue:0.##}"
                     : string.Empty;
-                return new SetProfileRecommendation
-                {
-                    SetCode = set.Code,
-                    SetName = set.Name,
-                    ProfileId = profile.Id,
-                    ProfileName = profile.Name,
-                    Score = aggregate.Score,
-                    DemandWeight = profile.DemandWeight,
-                    MatchedStats = aggregate.MatchedStats,
-                    MainStatContribution = mainContribution,
-                    Heroes = heroes,
-                };
+                return new ProfileScoreEntry(
+                    set.Code,
+                    set.Name,
+                    profile.Id,
+                    profile.Name,
+                    aggregate.Score,
+                    profile.DemandWeight,
+                    aggregate.MatchedStats,
+                    mainContribution,
+                    profile);
             })
-            .Where(result => result.Score > 0)
-            .OrderByDescending(result => result.Score)
-            .ThenByDescending(result => result.DemandWeight)
-            .ThenBy(result => result.ProfileName, StringComparer.CurrentCulture)
+            .Where(entry => entry.Score > 0)
+            .OrderByDescending(entry => entry.Score)
+            .ThenByDescending(entry => entry.DemandWeight)
+            .ThenBy(entry => entry.ProfileName, StringComparer.CurrentCulture)
             .Take(top)
             .ToList();
+
+        return (entries, components, slotCount);
     }
+
+    private static List<HeroBuildRecommendation> BuildHeroRecommendations(
+        DemandProfile profile,
+        List<ScoreComponent> components,
+        int slotCount)
+        => profile.Heroes
+            .Select(hero =>
+            {
+                var result = Calculate(profile.Stats, hero.Weights, components, slotCount);
+                return new HeroBuildRecommendation
+                {
+                    Code = hero.Code,
+                    Name = hero.Name,
+                    ComboName = hero.ComboName,
+                    Score = result.Score,
+                    SampleShare = hero.SampleShare,
+                    DemandContribution = hero.DemandContribution,
+                    MatchedStats = result.MatchedStats,
+                    AvatarPath = DemandDatabase.GetAvatarPath(hero.Code),
+                };
+            })
+            .OrderByDescending(hero => hero.Score)
+            .ThenByDescending(hero => hero.DemandContribution)
+            .ThenBy(hero => hero.Name, StringComparer.CurrentCulture)
+            .ThenBy(hero => hero.ComboName, StringComparer.CurrentCulture)
+            .ToList();
 
     /// <summary>生成可持久化的套装子类唯一键。</summary>
     public static string CreateProfileKey(string setCode, string profileId)

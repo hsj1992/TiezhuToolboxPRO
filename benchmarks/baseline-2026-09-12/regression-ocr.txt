@@ -1,0 +1,372 @@
+===== 测试图片: converted.png =====
+固定预期校验通过：converted.expected.json
+识别结果:
+  装备等级: 88
+  强化等级: +15
+  装备品质: 传说项链
+  主属性: 暴击伤害 70%
+  副属性:
+    - 攻击力(3) 32%
+    - 攻击力 45 [已转换]
+    - 速度 5
+    - 暴击率(2) 13%
+  套装: 激流套装
+  装备分数: 65.49
+  强化建议: 建议保留（装备不可重铸，最终分数 65.49 ≥ 63；主属性暴伤适配输出-项链；适用子类“攻击力·速度·暴击率·暴击伤害”匹配度 90%）
+  适用子类:
+    - 攻击力·速度·暴击率·暴击伤害 匹配度 90%  命中=[攻击力,速度,暴击率,暴击伤害] 暴击伤害满值 70%，价值 78.75；对子类有效价值 78.75
+    - 攻击力·生命值·速度·暴击率·暴击伤害 匹配度 83.1%  命中=[攻击力,速度,暴击率,暴击伤害] 暴击伤害满值 70%，价值 78.75；对子类有效价值 78.75
+    - 攻击力·速度·暴击伤害 匹配度 78.9%  命中=[攻击力,速度,暴击伤害] 暴击伤害满值 70%，价值 78.75；对子类有效价值 78.75
+    - 生命值·防御力·速度·暴击率·暴击伤害 匹配度 39.5%  命中=[速度,暴击率,暴击伤害] 暴击伤害满值 70%，价值 78.75；对子类有效价值 78.75
+    - 攻击力·速度 匹配度 32.2%  命中=[攻击力,速度] 暴击伤害满值 70%，价值 78.75；对子类有效价值 0
+
+原始文本:
+88+15
+传说项链
+暗影的决心
+暴击伤害70%
+攻击力(3)32%
+攻击力45
+速度5
+暴击率（2）13%
+装备分数93
+激流套装（2/2）
+使生命值降低10%，攻击时伤害量提升
+10%。
+可在此系统内对装备的一项副能力值进
+行变更。已变更副能力值的装备无法再
+次变更其他副能力值，且在转换相同副
+能力值时所转换的数值不等会低于当前
+[debug] panel=(0,65,400,583)
+[debug] substat-converted[0]=False, confidence=0.528
+[debug] substat-converted[1]=True, confidence=0.998
+[debug] substat-converted[2]=False, confidence=0.407
+[debug] substat-converted[3]=False, confidence=0.501
+[debug] enhance-by-rolls skipped: converted substat hides roll count
+[debug] level-from-panel='88' -> 88
+[debug] enhance-from-panel='+15' -> +15
+[debug] zonebox '+15' (99,20,30,18)
+[debug] zonebox '88' (42,32,26,18)
+[debug] zonebox '传说' (139,45,32,18)
+[debug] zonebox '暗景' (140,71,31,25)
+[debug] zone=(0,65,172,151) badge=Rect { X = 99, Y = 20, Width = 30, Height = 18, Top = 20, Bottom = 38, Left = 99, Right = 129, Location = Point { X = 99, Y = 20 }, Size = Size { Width = 30, Height = 18 }, TopLeft = Point { X = 99, Y = 20 }, BottomRight = Point { X = 129, Y = 38 } } badgeText=''
+[debug] converted-rolls=5-5 -> 0
+
+===== 测试图片: converted-hidden-roll.png =====
+固定预期校验通过：converted-hidden-roll.expected.json
+识别结果:
+  装备等级: 90
+  强化等级: +15
+  装备品质: 传说武器
+  主属性: 攻击力 525
+  副属性:
+    - 暴击伤害(1) 11%
+    - 速度(1) 8
+    - 效果命中(1) 10% [已转换]
+    - 生命值(2) 24%
+  套装: 破灭套装
+  装备分数: 62.38
+  强化建议: 分数过低，建议放弃（装备不可重铸，最终分数 62.38 < 63，速度也未达标）
+  适用子类:
+    - 生命值·速度·暴击伤害·效果命中 匹配度 99.1%  命中=[暴击伤害,速度,效果命中,生命值]
+    - 生命值·防御力·速度·暴击伤害 匹配度 78.7%  命中=[暴击伤害,速度,生命值]
+    - 生命值·速度·暴击率·暴击伤害 匹配度 74.1%  命中=[暴击伤害,速度,生命值]
+    - 生命值·防御力·速度·暴击率·暴击伤害 匹配度 68.5%  命中=[暴击伤害,速度,生命值]
+    - 攻击力·生命值·防御力·速度·暴击伤害 匹配度 60.4%  命中=[暴击伤害,速度,生命值]
+
+原始文本:
+15
+传说武器
+黄昏精髓宝珠
+攻击力525
+暴击伤害（1)11%
+速度(1)8
+效果命中10%
+生命值(2)24%
+装备分数88
+破灭套装（0/4）
+暴击伤害提升60%。
+可在此系统内对装备的一项副能力值进
+行变更。已变更副能力值的装备无法再
+次变更其他副能力值，且在转换相同副
+能力值时所转换的数值不会低于当前
+[debug] panel=(0,65,400,583)
+[debug] substat-converted[0]=False, confidence=0.517
+[debug] substat-converted[1]=False, confidence=0.418
+[debug] substat-converted[2]=True, confidence=0.979
+[debug] substat-converted[3]=False, confidence=0.517
+[debug] enhance-by-rolls skipped: converted substat hides roll count
+[debug] level-from-panel='15' -> 15
+[debug] zonebox '+15' (100,21,29,16)
+[debug] zonebox '90' (47,35,17,11)
+[debug] zonebox '传说' (140,45,32,18)
+[debug] zonebox '黄' (140,72,32,23)
+[debug] zone=(0,65,173,151) badge=Rect { X = 100, Y = 21, Width = 29, Height = 16, Top = 21, Bottom = 37, Left = 100, Right = 129, Location = Point { X = 100, Y = 21 }, Size = Size { Width = 29, Height = 16 }, TopLeft = Point { X = 100, Y = 21 }, BottomRight = Point { X = 129, Y = 37 } } badgeText=''
+[debug] level-needs-strip-verification=15
+[debug] strip mask best='80_mask' conf=0.438
+[debug] strip paddle-color='90'
+[debug] converted-rolls=5-4 -> 1
+
+===== 测试图片: before-reforge.png =====
+固定预期校验通过：before-reforge.expected.json
+识别结果:
+  装备等级: 85
+  强化等级: +15
+  装备品质: 传说武器
+  主属性: 攻击力 500
+  副属性:
+    - 暴击伤害(1) 9%
+    - 速度(1) 7
+    - 暴击率(1) 10%
+    - 生命值(2) 20%
+  套装: 破灭套装
+  装备分数: 59.12
+  强化建议: 建议重铸（预计重铸分数 70.38 ≥ 65）
+  适用子类:
+    - 生命值·速度·暴击率·暴击伤害 匹配度 99.1%  命中=[暴击伤害,速度,暴击率,生命值]
+    - 生命值·防御力·速度·暴击率·暴击伤害 匹配度 94.4%  命中=[暴击伤害,速度,暴击率,生命值]
+    - 攻击力·生命值·速度·暴击率·暴击伤害 匹配度 75.9%  命中=[暴击伤害,速度,暴击率,生命值]
+    - 生命值·防御力·速度·暴击伤害 匹配度 72.9%  命中=[暴击伤害,速度,生命值]
+    - 生命值·速度·暴击伤害·效果命中 匹配度 72.4%  命中=[暴击伤害,速度,生命值]
+
+原始文本:
++15
+传说武器
+地狱破灭精髓宝珠
+攻击力500
+暴击伤害（1）9%
+速度(1)7
+暴击率（1）10%
+生命值(2)20%
+装备分数85
+破灭套装（0/4）
+暴击伤害提升60%。
+可在此系统内对装备的一项副能力值进
+行变更。已变更副能力值的装备无法再
+次变更其他副能力值，且在转换相同副
+能力值时所转换的数值不会低于当前
+[debug] panel=(0,65,400,583)
+[debug] substat-converted[0]=False, confidence=0.517
+[debug] substat-converted[1]=False, confidence=0.418
+[debug] substat-converted[2]=False, confidence=0.502
+[debug] substat-converted[3]=False, confidence=0.517
+[debug] enhance-by-rolls=5, substats=4 -> +15
+[debug] zonebox '+15' (99,20,30,17)
+[debug] zonebox '传说' (138,44,36,19)
+[debug] zonebox '地狗' (139,72,35,23)
+[debug] zone=(0,65,175,151) badge=Rect { X = 99, Y = 20, Width = 30, Height = 17, Top = 20, Bottom = 37, Left = 99, Right = 129, Location = Point { X = 99, Y = 20 }, Size = Size { Width = 30, Height = 17 }, TopLeft = Point { X = 99, Y = 20 }, BottomRight = Point { X = 129, Y = 37 } } badgeText=''
+[debug] strip mask best='75_mask' conf=0.377
+[debug] strip paddle-color='85'
+
+===== 测试图片: unconverted.png =====
+固定预期校验通过：unconverted.expected.json
+识别结果:
+  装备等级: 88
+  强化等级: +15
+  装备品质: 传说戒指
+  主属性: 攻击力 65%
+  副属性:
+    - 防御力(1) 13%
+    - 速度 4
+    - 暴击率(2) 13%
+    - 暴击伤害(2) 17%
+  套装: 暴击套装
+  装备分数: 59.62
+  强化建议: 分数过低，建议放弃（装备不可重铸，最终分数 59.62 < 63，速度也未达标）
+  适用子类:
+    - 攻击力·速度·暴击率·暴击伤害 匹配度 82.8%  命中=[速度,暴击率,暴击伤害,攻击力] 攻击力满值 65%，价值 65；对子类有效价值 65
+    - 攻击力·生命值·速度·暴击率·暴击伤害 匹配度 74.8%  命中=[速度,暴击率,暴击伤害,攻击力] 攻击力满值 65%，价值 65；对子类有效价值 65
+    - 攻击力·速度·暴击率·暴击伤害·效果命中 匹配度 64.1%  命中=[速度,暴击率,暴击伤害,攻击力] 攻击力满值 65%，价值 65；对子类有效价值 65
+    - 攻击力·速度·暴击伤害 匹配度 61.4%  命中=[速度,暴击伤害,攻击力] 攻击力满值 65%，价值 65；对子类有效价值 65
+    - 攻击力·生命值·速度·暴击伤害 匹配度 59%  命中=[速度,暴击伤害,攻击力] 攻击力满值 65%，价值 65；对子类有效价值 65
+
+原始文本:
+38+15
+传说戒指
+飞跃的狂战士信物
+攻击力65%
+防御力(1)13%
+速度4
+暴击率（2）13%
+暴击伤害（2）17%
+装备分数87
+暴击套装（2/2）
+暴击率提升12%。
+可在此系统内对装备的一项副能力值进
+行变更。已变更副能力值的装备无法再
+次变更其他副能力值，且在转换相同副
+能力值时所转换的数值不会低于当前
+[debug] panel=(0,65,400,583)
+[debug] substat-converted[0]=False, confidence=0.469
+[debug] substat-converted[1]=False, confidence=0.405
+[debug] substat-converted[2]=False, confidence=0.502
+[debug] substat-converted[3]=False, confidence=0.516
+[debug] enhance-by-rolls=5, substats=4 -> +15
+[debug] level-from-panel='38' -> 38
+[debug] zonebox '+15' (98,21,30,17)
+[debug] zonebox '8' (51,34,15,14)
+[debug] zonebox '传说' (139,45,34,18)
+[debug] zonebox '飞跃' (146,73,27,20)
+[debug] zone=(0,65,174,151) badge=Rect { X = 98, Y = 21, Width = 30, Height = 17, Top = 21, Bottom = 38, Left = 98, Right = 128, Location = Point { X = 98, Y = 21 }, Size = Size { Width = 30, Height = 17 }, TopLeft = Point { X = 98, Y = 21 }, BottomRight = Point { X = 128, Y = 38 } } badgeText=''
+[debug] level-needs-strip-verification=38
+[debug] strip mask best='75_mask' conf=0.139
+[debug] strip paddle-color='88'
+
+===== 测试图片: level-80.png =====
+固定预期校验通过：level-80.expected.json
+识别结果:
+  装备等级: 80
+  强化等级: +15
+  装备品质: 传说铠甲
+  主属性: 防御力 285
+  副属性:
+    - 防御力(2) 18%
+    - 生命值(1) 15%
+    - 速度(2) 12
+    - 效果抗性 7%
+  套装: 生命值套装
+  装备分数: 64
+  强化建议: 建议保留（装备不可重铸，最终分数 64 ≥ 63）
+  适用子类:
+    - 生命值·防御力·速度·效果命中·效果抗性 匹配度 95.7%  命中=[防御力,生命值,速度,效果抗性]
+    - 生命值·防御力·速度·效果抗性 匹配度 95.6%  命中=[防御力,生命值,速度,效果抗性]
+    - 生命值·防御力·速度 匹配度 93.7%  命中=[防御力,生命值,速度]
+    - 生命值·防御力·速度·效果命中 匹配度 81%  命中=[防御力,生命值,速度]
+    - 生命值·防御力·速度·暴击率·暴击伤害 匹配度 72.8%  命中=[防御力,生命值,速度]
+
+原始文本:
++15
+传说铠甲
+，寻找主人的酷寒铠甲
+防御力285
+防御力 (2)18%
+生命值(1)15%
+速度(2)12
+效果抗性7%
+装备分数88
+生命值套装（0/2）
+生命值提升20%。
+可在此系统内对装备的一项副能力值进
+行变更。已变更副能力值的装备无法再
+次变更其他副能力值，且在转换相同副
+能力值时所转换的数值不会低于当前
+[debug] panel=(0,65,400,583)
+[debug] substat-converted[0]=False, confidence=0.480
+[debug] substat-converted[1]=False, confidence=0.518
+[debug] substat-converted[2]=False, confidence=0.453
+[debug] substat-converted[3]=False, confidence=0.471
+[debug] enhance-by-rolls=5, substats=4 -> +15
+[debug] zonebox '+15' (98,20,31,18)
+[debug] zonebox '80' (46,35,20,12)
+[debug] zonebox '传说' (139,45,35,18)
+[debug] zonebox '寻找' (141,72,33,23)
+[debug] level-from-zonebox='80' -> 80
+[debug] zone=(0,65,175,151) badge=Rect { X = 98, Y = 20, Width = 31, Height = 18, Top = 20, Bottom = 38, Left = 98, Right = 129, Location = Point { X = 98, Y = 20 }, Size = Size { Width = 31, Height = 18 }, TopLeft = Point { X = 98, Y = 20 }, BottomRight = Point { X = 129, Y = 38 } } badgeText=''
+[debug] level-needs-strip-verification=80
+[debug] strip mask best='75_mask' conf=0.514
+[debug] strip paddle-color='80'
+
+===== 测试图片: level-90-red-badge.png =====
+固定预期校验通过：level-90-red-badge.expected.json
+识别结果:
+  装备等级: 90
+  强化等级: +15
+  装备品质: 英雄头盔
+  主属性: 生命值 2835
+  副属性:
+    - 生命值 7%
+    - 暴击率(3) 21%
+    - 速度(1) 9
+    - 攻击力 7%
+  套装: 免疫套装
+  装备分数: 63.5
+  强化建议: 建议保留（装备不可重铸，最终分数 63.5 ≥ 63）
+  适用子类:
+    - 生命值·速度·暴击率·效果命中 匹配度 77.5%  命中=[生命值,暴击率,速度]
+    - 攻击力·生命值·速度·暴击率·暴击伤害 匹配度 71.4%  命中=[生命值,暴击率,速度,攻击力]
+    - 生命值·防御力·速度·暴击率·暴击伤害 匹配度 70.7%  命中=[生命值,暴击率,速度]
+    - 生命值·速度·暴击率·暴击伤害 匹配度 64.3%  命中=[生命值,暴击率,速度]
+    - 攻击力·速度·暴击率·暴击伤害 匹配度 63.8%  命中=[暴击率,速度,攻击力]
+
+原始文本:
++15
+英雄头盔
+、根源蜘蛛女王头盔
+生命值2,835
+生命值7%
+暴击率（3）21%
+速度(1)9
+攻击力7%
+装备分数91
+免疫套装（0/2）
+战斗开始时，使自己在1回合内产生免疫
+效果。不会与相同的套装效果重复叠加。
+可在此系统内对装备的一项副能力值进
+行变更。已变更副能力值的装备无法再
+次变更其他副能力值，且在转换相同副
+能力值时所转换的数值不等会低于当前
+[debug] panel=(0,65,400,583)
+[debug] substat-converted[0]=False, confidence=0.517
+[debug] substat-converted[1]=False, confidence=0.502
+[debug] substat-converted[2]=False, confidence=0.419
+[debug] substat-converted[3]=False, confidence=0.526
+[debug] enhance-by-rolls=4, substats=4 -> +15
+[debug] zonebox '+15' (99,21,29,18)
+[debug] zonebox '英雄' (139,45,29,18)
+[debug] zonebox '根' (139,72,29,24)
+[debug] zone=(0,65,169,152) badge=Rect { X = 99, Y = 21, Width = 29, Height = 18, Top = 21, Bottom = 39, Left = 99, Right = 128, Location = Point { X = 99, Y = 21 }, Size = Size { Width = 29, Height = 18 }, TopLeft = Point { X = 99, Y = 21 }, BottomRight = Point { X = 128, Y = 39 } } badgeText=''
+[debug] strip mask best='75_mask' conf=0.626
+[debug] strip paddle-color='90'
+
+===== 测试图片: level-90-locked.png =====
+固定预期校验通过：level-90-locked.expected.json
+识别结果:
+  装备等级: 90
+  强化等级: +15
+  装备品质: 传说戒指
+  主属性: 效果抗性 65%
+  副属性:
+    - 速度(3) 17
+    - 暴击率 5%
+    - 生命值(1) 18%
+    - 攻击力(1) 98
+  套装: 命中套装
+  装备分数: 68.19
+  强化建议: 建议保留（装备不可重铸，最终分数 68.19 ≥ 63）
+  适用子类:
+    - 生命值·防御力·速度·效果命中·效果抗性 匹配度 65.3%  命中=[速度,生命值,效果抗性] 效果抗性满值 65%，价值 65；对子类有效价值 65
+    - 攻击力·生命值·速度 匹配度 46.7%  命中=[速度,生命值,攻击力] 效果抗性满值 65%，价值 65；对子类有效价值 0
+    - 生命值·速度 匹配度 40.8%  命中=[速度,生命值] 效果抗性满值 65%，价值 65；对子类有效价值 0
+    - 攻击力·速度·暴击率·暴击伤害 匹配度 34.5%  命中=[速度,暴击率,攻击力] 效果抗性满值 65%，价值 65；对子类有效价值 0
+    - 攻击力·生命值·速度·效果命中 匹配度 31.2%  命中=[速度,生命值,攻击力] 效果抗性满值 65%，价值 65；对子类有效价值 0
+
+原始文本:
++15
+传说戒指
+赤暗龙红玉
+效果抗性65%
+速度(3)17
+暴击率5%
+生命值(1)18%
+攻击力(1)98
+装备分数95
+命中套装（0/2）
+效果命中提升20%。
+可在此系统内对装备的一项副能力值进
+行变更。已变更副能力值的装备无法再
+次变更其他副能力值，且在转换相同
+转换的数值不
+[debug] panel=(0,65,400,583)
+[debug] substat-converted[0]=False, confidence=0.408
+[debug] substat-converted[1]=False, confidence=0.540
+[debug] substat-converted[2]=False, confidence=0.536
+[debug] substat-converted[3]=False, confidence=0.538
+[debug] enhance-by-rolls=5, substats=4 -> +15
+[debug] zonebox '+15' (100,21,29,17)
+[debug] zonebox '传说' (139,44,32,18)
+[debug] zonebox '赤时' (140,71,31,24)
+[debug] zone=(0,65,172,151) badge=Rect { X = 100, Y = 21, Width = 29, Height = 17, Top = 21, Bottom = 38, Left = 100, Right = 129, Location = Point { X = 100, Y = 21 }, Size = Size { Width = 29, Height = 17 }, TopLeft = Point { X = 100, Y = 21 }, BottomRight = Point { X = 129, Y = 38 } } badgeText=''
+[debug] strip mask best='75_mask' conf=0.459
+[debug] strip paddle=''
+[debug] center paddle-color='10'
+[debug] lock-obscured 10 -> 90

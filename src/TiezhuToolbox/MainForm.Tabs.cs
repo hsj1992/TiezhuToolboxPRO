@@ -9,13 +9,21 @@ public partial class MainForm
     private readonly HashSet<string> _disabledDemandProfiles = new(StringComparer.Ordinal);
     private AntdUI.Tabs _mainTabs = null!;
     private AntdUI.TabPage _equipmentTab = null!;
+    private AntdUI.TabPage _demandTab = null!;
+    private AntdUI.TabPage _settingsTab = null!;
     private DemandBrowserControl _demandBrowserControl = null!;
+    private Control _gearScanContent = null!;
+    private Control _autoEnhanceContent = null!;
+    private Control _starForgeContent = null!;
+    private Control _settingsContent = null!;
     private bool _isLoadingSettings;
     private Label _settingsRulesLabel = null!;
     private LinkLabel _githubLink = null!;
     private AntdUI.Button _btnCheckUpdate = null!;
     private Label _lblUpdateStatus = null!;
     private bool _isCheckingUpdate;
+    private Label lblCurrentDevice = null!;
+    private Label lblAdbAddress = null!;
 
     private bool IsEquipmentTabActive => _mainTabs.SelectedTab == _equipmentTab;
 
@@ -46,12 +54,18 @@ public partial class MainForm
         _gearScanTab = new AntdUI.TabPage { Text = "装备扫描", BackColor = Color.FromArgb(245, 246, 248) };
         _autoEnhanceTab = new AntdUI.TabPage { Text = "自动强化", BackColor = Color.FromArgb(245, 246, 248) };
         _starForgeTab = new AntdUI.TabPage { Text = "星之铁匠铺", BackColor = Color.FromArgb(245, 246, 248) };
-        var demandTab = new AntdUI.TabPage { Text = "需求分析", BackColor = Color.White };
-        var settingsTab = new AntdUI.TabPage { Text = "软件设置", BackColor = Color.FromArgb(245, 246, 248) };
+        _demandTab = new AntdUI.TabPage { Text = "需求分析", BackColor = Color.White };
+        _settingsTab = new AntdUI.TabPage { Text = "软件设置", BackColor = Color.FromArgb(245, 246, 248) };
 
         _equipmentTab.Controls.Add(mainTable);
         _equipmentTab.Controls.Add(pnlScreenshot);
         _equipmentTab.Controls.Add(topPanel);
+        lblCurrentDevice = CreateToolbarCaption("lblCurrentDevice", "当前设备");
+        lblAdbAddress = CreateToolbarCaption("lblAdbAddress", "ADB 地址");
+        topPanel.Controls.Add(lblCurrentDevice);
+        topPanel.Controls.Add(lblAdbAddress);
+        lblCurrentDevice.BringToFront();
+        lblAdbAddress.BringToFront();
         foreach (var control in new Control[]
                  { comboDevices, txtAddress, btnConnect, btnRefresh, btnOpenFolder, btnToggleShot, btnCaptureRecognize })
             control.Anchor = AnchorStyles.Top | AnchorStyles.Left;
@@ -65,31 +79,31 @@ public partial class MainForm
             profileKey => !_disabledDemandProfiles.Contains(profileKey),
             SetDemandProfileEnabled,
             OnDemandProfilesChanged);
-        demandTab.Controls.Add(_demandBrowserControl);
+        _demandTab.Controls.Add(_demandBrowserControl);
         _demandBrowserControl.ApplyInitialDpiScale(_layoutDpi);
 
-        var gearScanContent = CreateGearScanContent();
-        _gearScanTab.Controls.Add(gearScanContent);
-        ScaleRuntimePage(gearScanContent);
+        _gearScanContent = CreateGearScanContent();
+        _gearScanTab.Controls.Add(_gearScanContent);
+        ScaleRuntimePage(_gearScanContent);
 
-        var autoEnhanceContent = CreateAutoEnhanceContent();
-        _autoEnhanceTab.Controls.Add(autoEnhanceContent);
-        ScaleRuntimePage(autoEnhanceContent);
+        _autoEnhanceContent = CreateAutoEnhanceContent();
+        _autoEnhanceTab.Controls.Add(_autoEnhanceContent);
+        ScaleRuntimePage(_autoEnhanceContent);
 
-        var starForgeContent = CreateStarForgeContent();
-        _starForgeTab.Controls.Add(starForgeContent);
-        ScaleRuntimePage(starForgeContent);
+        _starForgeContent = CreateStarForgeContent();
+        _starForgeTab.Controls.Add(_starForgeContent);
+        ScaleRuntimePage(_starForgeContent);
 
-        var settingsContent = CreateSettingsContent();
-        settingsTab.Controls.Add(settingsContent);
-        ScaleRuntimePage(settingsContent);
+        _settingsContent = CreateSettingsContent();
+        _settingsTab.Controls.Add(_settingsContent);
+        ScaleRuntimePage(_settingsContent);
 
         _mainTabs.Pages.Add(_equipmentTab);
         _mainTabs.Pages.Add(_gearScanTab);
         _mainTabs.Pages.Add(_autoEnhanceTab);
         _mainTabs.Pages.Add(_starForgeTab);
-        _mainTabs.Pages.Add(demandTab);
-        _mainTabs.Pages.Add(settingsTab);
+        _mainTabs.Pages.Add(_demandTab);
+        _mainTabs.Pages.Add(_settingsTab);
         _mainTabs.SelectedIndex = 0;
         _mainTabs.SelectedIndexChanged += MainTabs_SelectedIndexChanged;
         Controls.Add(_mainTabs);
@@ -97,30 +111,60 @@ public partial class MainForm
         Controls.SetChildIndex(statusStrip, 1);
 
         LoadSettingsIntoControls();
+        comboDevices.SelectedIndexChanged += comboDevices_SelectedIndexChanged;
         txtAddress.Leave += (_, _) => SaveSettingsFromControls();
         ResumeLayout(performLayout: true);
         LayoutTopToolbar();
+        SynchronizeTabContentVisibility();
+    }
+
+    private static Label CreateToolbarCaption(string name, string text) => new()
+    {
+        Name = name,
+        Text = text,
+        AutoEllipsis = true,
+        ForeColor = Color.FromArgb(95, 99, 104),
+        Font = new Font("Microsoft YaHei UI", 9F),
+        TextAlign = ContentAlignment.MiddleLeft,
+    };
+
+    private void RefreshAddressHistory()
+    {
+        // 历史与手工输入共用一个控件，重建条目时保留尚未连接的输入内容。
+        var addressText = txtAddress.Text;
+        txtAddress.SelectedIndex = -1;
+        txtAddress.Items.Clear();
+        foreach (var address in _settings.SavedAdbAddresses)
+            txtAddress.Items.Add(address);
+        txtAddress.SelectedIndex = _settings.SavedAdbAddresses.FindIndex(
+            address => string.Equals(address, addressText, StringComparison.Ordinal));
+        txtAddress.Text = addressText;
     }
 
     private void LayoutTopToolbar()
     {
+        topPanel.Height = ScalePixel(80);
         var margin = ScalePixel(12);
         var gap = ScalePixel(8);
         var right = topPanel.ClientSize.Width - margin;
         PlaceFromRight(btnCaptureRecognize, ScalePixel(112), ref right, gap);
         PlaceFromRight(btnToggleShot, ScalePixel(92), ref right, gap);
         PlaceFromRight(btnOpenFolder, ScalePixel(76), ref right, gap);
-        PlaceFromRight(btnRefresh, ScalePixel(76), ref right, gap);
-        PlaceFromRight(btnConnect, ScalePixel(76), ref right, gap);
-        PlaceFromRight(txtAddress, ScalePixel(210), ref right, gap);
-        comboDevices.Location = new Point(margin, ScalePixel(15));
-        comboDevices.Size = new Size(Math.Max(ScalePixel(180), right - margin), ScalePixel(34));
+        right -= ScalePixel(12);
+        PlaceFromRight(btnConnect, ScalePixel(86), ref right, gap);
+        PlaceFromRight(txtAddress, ScalePixel(236), ref right, gap);
+        right -= ScalePixel(12);
+        PlaceFromRight(btnRefresh, ScalePixel(34), ref right, gap);
+        comboDevices.Location = new Point(margin, ScalePixel(32));
+        comboDevices.Size = new Size(Math.Max(ScalePixel(120), right - margin), ScalePixel(34));
+        lblCurrentDevice.SetBounds(margin, ScalePixel(9), comboDevices.Width, ScalePixel(20));
+        lblAdbAddress.SetBounds(txtAddress.Left, ScalePixel(9), txtAddress.Width, ScalePixel(20));
     }
 
     private void PlaceFromRight(Control control, int width, ref int right, int gap)
     {
         right -= width;
-        control.Location = new Point(right, ScalePixel(15));
+        control.Location = new Point(right, ScalePixel(32));
         control.Size = new Size(width, ScalePixel(34));
         right -= gap;
     }
@@ -132,7 +176,7 @@ public partial class MainForm
         {
             BackColor = Color.White,
             Location = new Point(24, 24),
-            Size = new Size(720, 1070),
+            Size = new Size(720, 1162),
             Padding = new Padding(24),
         };
         host.Resize += (_, _) => card.Width = Math.Min(
@@ -275,7 +319,7 @@ public partial class MainForm
         _chkHeroicOnlyGambleSpeed.CheckedChanged += (_, _) =>
         {
             SaveSettingsFromControls();
-            UpdateAdvice();
+            RefreshEquipmentEvaluation();
         };
 
         _chkSpeedSetRequiresSpeed = new AntdUI.Checkbox
@@ -288,12 +332,12 @@ public partial class MainForm
         _chkSpeedSetRequiresSpeed.CheckedChanged += (_, _) =>
         {
             SaveSettingsFromControls();
-            UpdateAdvice();
+            RefreshEquipmentEvaluation();
         };
 
         _chkCriticalNecklaceMainStatRule = new AntdUI.Checkbox
         {
-            Text = "暴击/暴伤高权重子类的项链只强化对应主属性",
+            Text = "按百里类别筛选项链主属性（保留速度散件）",
             Checked = true,
             Location = new Point(24, 502),
             Size = new Size(520, 34),
@@ -301,14 +345,59 @@ public partial class MainForm
         _chkCriticalNecklaceMainStatRule.CheckedChanged += (_, _) =>
         {
             SaveSettingsFromControls();
-            UpdateAdvice();
+            RefreshEquipmentEvaluation();
+        };
+        toolTip.SetToolTip(_chkCriticalNecklaceMainStatRule,
+            "按0809类别表的套装、有效属性和主属性条件筛选用途。输出不适配时继续检查坦克、双效、半肉等类别；"
+            + "未覆盖的组合沿用需求匹配，速度达标可作散件。百里分数不作为保留门槛。");
+
+        _chkSimulateConversionStone = new AntdUI.Checkbox
+        {
+            Text = "模拟转换石（仅 +15）　满值比例",
+            Checked = false,
+            Location = new Point(24, 538),
+            Size = new Size(360, 34),
+        };
+        _numConversionStonePercent = new AntdUI.InputNumber
+        {
+            Location = new Point(390, 538), Size = new Size(76, 34),
+            Minimum = 0, Maximum = 100, Value = 80, Radius = 6,
+        };
+        _numConversionStonePercent.ValueChanged += (_, _) =>
+        {
+            SaveSettingsFromControls();
+            RefreshEquipmentEvaluation();
+        };
+        var conversionPercentUnit = new Label
+        {
+            Text = "%", Location = new Point(472, 538), Size = new Size(28, 34),
+            TextAlign = ContentAlignment.MiddleLeft,
+        };
+        toolTip.SetToolTip(_numConversionStonePercent, "转换目标＝对应跳数的上级转换石满值×比例，四舍五入为整数。默认80%，100%为满值；不是成功率。");
+        _chkSimulateConversionStone.CheckedChanged += (_, _) =>
+        {
+            SaveSettingsFromControls();
+            RefreshEquipmentEvaluation();
+        };
+
+        _chkConversionPreferProfileScore = new AntdUI.Checkbox
+        {
+            Text = "转换模拟按侧写加权分选方向（需求子类权重优先，平分时再比装备分数）",
+            Checked = false,
+            Location = new Point(24, 574),
+            Size = new Size(560, 34),
+        };
+        _chkConversionPreferProfileScore.CheckedChanged += (_, _) =>
+        {
+            SaveSettingsFromControls();
+            RefreshEquipmentEvaluation();
         };
 
         _chkAutoStopOnValuableEquipment = new AntdUI.Checkbox
         {
             Text = "遇到符合保留条件的装备后停止（关闭后将返回背包并继续下一件）",
             Checked = true,
-            Location = new Point(24, 538),
+            Location = new Point(24, 610),
             Size = new Size(520, 34),
         };
         _chkAutoStopOnValuableEquipment.CheckedChanged += (_, _) => SaveSettingsFromControls();
@@ -316,12 +405,12 @@ public partial class MainForm
         var rulesTitle = CreateSettingsHeading(
             "自动规则说明",
             "推荐匹配与套装需求数据会自动应用以下规则。",
-            586);
+            658);
         var rulesPanel = new Panel
         {
             BackColor = Color.FromArgb(247, 249, 252),
-            Location = new Point(24, 646),
-            Size = new Size(690, 194),
+            Location = new Point(24, 718),
+            Size = new Size(690, 214),
             Padding = new Padding(12, 9, 12, 9),
         };
         _settingsRulesLabel = new Label
@@ -336,19 +425,21 @@ public partial class MainForm
                    + "• 套装子类：匹配当前套装下已启用的内置及手动属性组合，不使用旧角色算法回退。\r\n"
                    + "• 右三主属性：85级按90级满值预估，88/90使用同一满值档参与用途匹配。\r\n"
                    + "• 强化分数：始终只统计副属性；主属性不会加入分数阶梯或重铸分数。\r\n"
-                   + "• 固定主属性：右三固定攻击、生命、防御不匹配任何需求子类。",
+                   + "• 固定主属性：右三固定攻击、生命、防御不匹配任何需求子类。\r\n"
+                   + "• 100%转换石：仅 +15 且四条副属性时，按上级转换石满值朝装等最高方向改一条；85 级先按重铸 90 再转换。\r\n"
+                   + "• 侧写加权分优先：勾选后转换模拟改按最优需求子类的属性权重挑方向，平分时再比装备分数。",
         };
         rulesPanel.Controls.Add(_settingsRulesLabel);
 
         var aboutTitle = CreateSettingsHeading(
             "关于与更新",
             "查看项目主页，或检查 GitHub Releases 并下载最新 Windows 版本。",
-            856);
+            948);
         var versionLabel = new Label
         {
             Text = $"当前版本 {GitHubUpdateService.CurrentVersionText}",
             ForeColor = TextDarkColor,
-            Location = new Point(24, 920),
+            Location = new Point(24, 1012),
             Size = new Size(135, 34),
             TextAlign = ContentAlignment.MiddleLeft,
         };
@@ -358,7 +449,7 @@ public partial class MainForm
             Text = "GitHub 项目主页",
             LinkColor = AccentColor,
             ActiveLinkColor = Color.FromArgb(13, 71, 161),
-            Location = new Point(165, 920),
+            Location = new Point(165, 1012),
             Size = new Size(125, 34),
             TextAlign = ContentAlignment.MiddleLeft,
             TabStop = true,
@@ -369,7 +460,7 @@ public partial class MainForm
         {
             Name = "btnCheckUpdate",
             Text = "检查更新",
-            Location = new Point(306, 920),
+            Location = new Point(306, 1012),
             Size = new Size(104, 34),
             Radius = 6,
             Type = AntdUI.TTypeMini.Primary,
@@ -381,7 +472,7 @@ public partial class MainForm
             Name = "lblUpdateStatus",
             Text = "更新检查只访问 GitHub，不上传任何本地数据。",
             ForeColor = Color.FromArgb(95, 99, 104),
-            Location = new Point(24, 958),
+            Location = new Point(24, 1050),
             Size = new Size(650, 28),
             TextAlign = ContentAlignment.MiddleLeft,
             AutoEllipsis = true,
@@ -390,7 +481,7 @@ public partial class MainForm
         var reset = new AntdUI.Button
         {
             Text = "恢复默认设置",
-            Location = new Point(24, 1002),
+            Location = new Point(24, 1094),
             Size = new Size(120, 34),
             Radius = 6,
         };
@@ -405,6 +496,10 @@ public partial class MainForm
         card.Controls.Add(rulesPanel);
         card.Controls.Add(rulesTitle);
         card.Controls.Add(_chkAutoStopOnValuableEquipment);
+        card.Controls.Add(_chkConversionPreferProfileScore);
+        card.Controls.Add(_chkSimulateConversionStone);
+        card.Controls.Add(_numConversionStonePercent);
+        card.Controls.Add(conversionPercentUnit);
         card.Controls.Add(_chkCriticalNecklaceMainStatRule);
         card.Controls.Add(_chkSpeedSetRequiresSpeed);
         card.Controls.Add(_chkHeroicOnlyGambleSpeed);
@@ -421,6 +516,9 @@ public partial class MainForm
 
     private async Task CheckForUpdatesAsync()
     {
+        if (_shutdownRequested)
+            return;
+        using var operation = TrackOperation();
         if (_isCheckingUpdate)
             return;
 
@@ -433,6 +531,8 @@ public partial class MainForm
         try
         {
             var release = await GitHubUpdateService.GetLatestReleaseAsync();
+            if (_shutdownRequested)
+                return;
             if (release.Version <= GitHubUpdateService.CurrentVersion)
             {
                 _lblUpdateStatus.ForeColor = AdviceContinueColor;
@@ -523,6 +623,9 @@ public partial class MainForm
             _chkHeroicOnlyGambleSpeed.Checked = _settings.HeroicOnlyGambleSpeed;
             _chkSpeedSetRequiresSpeed.Checked = _settings.SpeedSetRequiresSpeed;
             _chkCriticalNecklaceMainStatRule.Checked = _settings.CriticalNecklaceMainStatRule;
+            _chkSimulateConversionStone.Checked = _settings.SimulateConversionStone;
+            _numConversionStonePercent.Value = _settings.ConversionStonePercent;
+            _chkConversionPreferProfileScore.Checked = _settings.ConversionPreferProfileScore;
             _numStarForgeMaximumChanges.Value = _settings.StarForgeMaximumChanges;
             for (var i = 0; i < _starForgeRows.Count; i++)
             {
@@ -537,6 +640,7 @@ public partial class MainForm
         finally
         {
             _isLoadingSettings = false;
+            RefreshAddressHistory();
         }
     }
 
@@ -562,6 +666,9 @@ public partial class MainForm
         _settings.HeroicOnlyGambleSpeed = _chkHeroicOnlyGambleSpeed.Checked;
         _settings.SpeedSetRequiresSpeed = _chkSpeedSetRequiresSpeed.Checked;
         _settings.CriticalNecklaceMainStatRule = _chkCriticalNecklaceMainStatRule.Checked;
+        _settings.SimulateConversionStone = _chkSimulateConversionStone.Checked;
+        _settings.ConversionStonePercent = (int)_numConversionStonePercent.Value;
+        _settings.ConversionPreferProfileScore = _chkConversionPreferProfileScore.Checked;
         _settings.StarForgeMaximumChanges = (int)_numStarForgeMaximumChanges.Value;
         _settings.StarForgeTargets = _starForgeRows.Select(row => new StarForgeTargetSetting
         {
@@ -607,6 +714,9 @@ public partial class MainForm
         _settings.HeroicOnlyGambleSpeed = defaults.HeroicOnlyGambleSpeed;
         _settings.SpeedSetRequiresSpeed = defaults.SpeedSetRequiresSpeed;
         _settings.CriticalNecklaceMainStatRule = defaults.CriticalNecklaceMainStatRule;
+        _settings.SimulateConversionStone = defaults.SimulateConversionStone;
+        _settings.ConversionStonePercent = defaults.ConversionStonePercent;
+        _settings.ConversionPreferProfileScore = defaults.ConversionPreferProfileScore;
         _settings.StarForgeMaximumChanges = defaults.StarForgeMaximumChanges;
         _settings.StarForgeTargets = defaults.StarForgeTargets;
         _disabledDemandProfiles.Clear();
@@ -615,7 +725,7 @@ public partial class MainForm
         _demandBrowserControl.RefreshProfiles();
         SaveSettingsFromControls();
         ApplyRecognitionAvailability(showHotKeySuccess: false);
-        UpdateAdvice();
+        RefreshEquipmentEvaluation();
         UpdateStatus("软件设置已恢复默认");
     }
 
@@ -627,37 +737,45 @@ public partial class MainForm
             _disabledDemandProfiles.Add(profileKey);
 
         SaveSettingsFromControls();
-        if (_lastInfo != null)
-        {
-            ShowDemandRecommendations(_lastInfo);
-            UpdateAdvice();
-        }
+        RefreshEquipmentEvaluation();
     }
 
     private void OnDemandProfilesChanged()
     {
-        if (_lastInfo == null)
-            return;
-        ShowDemandRecommendations(_lastInfo);
-        UpdateAdvice();
+        RefreshEquipmentEvaluation();
     }
 
     private void MainTabs_SelectedIndexChanged(object sender, AntdUI.IntEventArgs e)
     {
+        SynchronizeTabContentVisibility();
         ApplyRecognitionAvailability(showHotKeySuccess: false);
         if (IsEquipmentTabActive && _lastInfo != null)
-        {
-            ShowDemandRecommendations(_lastInfo);
-            UpdateAdvice();
-        }
+            RefreshEquipmentEvaluation();
+    }
+
+    private void SynchronizeTabContentVisibility()
+    {
+        var selected = _mainTabs.SelectedTab;
+        if (_gearScanContent != null) _gearScanContent.Visible = selected == _gearScanTab;
+        if (_autoEnhanceContent != null) _autoEnhanceContent.Visible = selected == _autoEnhanceTab;
+        if (_starForgeContent != null) _starForgeContent.Visible = selected == _starForgeTab;
+        if (_demandBrowserControl != null) _demandBrowserControl.Visible = selected == _demandTab;
+        if (_settingsContent != null) _settingsContent.Visible = selected == _settingsTab;
+
+        var isEquip = selected == _equipmentTab;
+        topPanel.Visible = isEquip;
+        mainTable.Visible = isEquip;
+        if (pnlScreenshot != null)
+            pnlScreenshot.Visible = isEquip && btnToggleShot.Text == "收起截图";
     }
 
     private void ApplyRecognitionAvailability(bool showHotKeySuccess)
     {
-        continuousRecognitionTimer.Enabled = IsEquipmentTabActive
+        ApplyAdbControlAvailability();
+        continuousRecognitionTimer.Enabled = !_shutdownRequested && IsEquipmentTabActive
                                              && !IsAutomationRunning
                                              && chkContinuousRecognition.Checked;
-        if (!IsEquipmentTabActive || IsAutomationRunning)
+        if (_shutdownRequested || !IsEquipmentTabActive || IsAutomationRunning)
         {
             if (_registeredRecognitionHotKey != Keys.None)
             {
@@ -669,11 +787,4 @@ public partial class MainForm
         RegisterSelectedRecognitionHotKey(showHotKeySuccess);
     }
 
-    protected override void OnFormClosing(FormClosingEventArgs e)
-    {
-        RequestGearScanShutdown();
-        _autoEnhanceCancellation?.Cancel();
-        _starForgeCancellation?.Cancel();
-        base.OnFormClosing(e);
-    }
 }

@@ -1,0 +1,15 @@
+{
+  "Level": 88,
+  "EnhanceLevel": 15,
+  "Quality": "传说项链",
+  "MainStatName": "暴击伤害",
+  "MainStatValue": "70%",
+  "SetName": "激流套装",
+  "Score": 65.49,
+  "SubStats": [
+    { "Name": "攻击力", "Value": "32%", "RollCount": 3 },
+    { "Name": "攻击力", "Value": "45", "RollCount": 0, "IsConverted": true },
+    { "Name": "速度", "Value": "5", "RollCount": 0 },
+    { "Name": "暴击率", "Value": "13%", "RollCount": 2 }
+  ]
+}

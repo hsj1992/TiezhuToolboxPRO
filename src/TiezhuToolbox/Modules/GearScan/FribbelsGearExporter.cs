@@ -249,4 +249,139 @@ public sealed class FribbelsGearExporter
         public int Rolls { get; set; } = rolls;
         public bool Modified { get; set; } = modified;
     }
+
+    /// <summary>从外部导入并校验已有的 Fribbels gear.txt 文本或文件，解析并过滤装备与英雄数据。</summary>
+    public static GearScanResult ImportGearText(
+        string gearTextOrPath,
+        int minimumEnhance = 0,
+        GearScanHeroFilter heroFilter = GearScanHeroFilter.All,
+        CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        if (minimumEnhance is < 0 or > 15)
+            throw new ArgumentOutOfRangeException(nameof(minimumEnhance));
+        if (string.IsNullOrWhiteSpace(gearTextOrPath))
+            throw new InvalidDataException("gear.txt 内容或路径为空");
+
+        string content;
+        var trimmed = gearTextOrPath.TrimStart();
+        if (trimmed.StartsWith('{') || trimmed.StartsWith('['))
+        {
+            content = gearTextOrPath;
+        }
+        else if (File.Exists(gearTextOrPath))
+        {
+            content = File.ReadAllText(gearTextOrPath);
+        }
+        else
+        {
+            throw new FileNotFoundException("未找到指定的 gear.txt 文件，且输入不是合法的 JSON 字符串", gearTextOrPath);
+        }
+
+        if (string.IsNullOrWhiteSpace(content))
+            throw new InvalidDataException("gear.txt 文件内容为空");
+
+        JsonNode rootNode;
+        try
+        {
+            rootNode = JsonNode.Parse(content)
+                ?? throw new InvalidDataException("文件不是合法的 JSON 格式");
+        }
+        catch (JsonException ex)
+        {
+            throw new InvalidDataException($"文件不是合法的 JSON 格式：{ex.Message}", ex);
+        }
+
+        JsonArray rawItems;
+        JsonArray? rawHeroes = null;
+
+        if (rootNode is JsonObject rootObj)
+        {
+            var itemsNode = rootObj["items"];
+            if (itemsNode is not JsonArray itemsArray)
+                throw new InvalidDataException("gear.txt 缺少“items”装备数据数组");
+            rawItems = itemsArray;
+            if (rootObj["heroes"] is not null and not JsonArray || rootObj.ContainsKey("units"))
+                throw new InvalidDataException("请导入已转换的 Fribbels gear.txt，heroes 必须是英雄对象数组");
+            rawHeroes = rootObj["heroes"] as JsonArray;
+        }
+        else if (rootNode is JsonArray array)
+        {
+            rawItems = array;
+        }
+        else
+        {
+            throw new InvalidDataException("gear.txt 根节点必须是 JSON 对象或数组");
+        }
+
+        var filteredItems = new JsonArray();
+        foreach (var node in rawItems)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (node is not JsonObject item)
+                throw new InvalidDataException("items 中每一项必须是装备对象");
+            // 过滤前逐条校验，不能将原始游戏字段或损坏条目静默导出。
+            if (!GearTypes.Values.Contains(GetString(item, "gear"))
+                || !Sets.Values.Contains(GetString(item, "set"))
+                || !Ranks.Skip(1).Contains(GetString(item, "rank"))
+                || !IsIntegerInRange(item["level"], 0, 100)
+                || !IsIntegerInRange(item["enhance"], 0, 15)
+                || !IsValidStat(item["main"])
+                || item["substats"] is not JsonArray subs
+                || subs.Any(stat => !IsValidStat(stat)))
+                throw new InvalidDataException("装备缺少有效的 gear/set/rank/level/enhance/main/substats 字段，请导入已转换的 Fribbels gear.txt");
+            var enhance = GetInt(item, "enhance");
+            if (enhance >= minimumEnhance)
+                filteredItems.Add((JsonObject)item.DeepClone());
+        }
+
+        var filteredHeroes = new JsonArray();
+        if (rawHeroes != null)
+        {
+            foreach (var node in rawHeroes)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                if (node is not JsonObject hero)
+                    throw new InvalidDataException("heroes 中每一项必须是英雄对象");
+
+                var stars = GetInt(hero, "stars");
+                if (stars == 0) stars = GetInt(hero, "g");
+                var awaken = GetInt(hero, "awaken");
+                if (awaken == 0) awaken = GetInt(hero, "z");
+
+                var included = heroFilter switch
+                {
+                    GearScanHeroFilter.AtLeastFiveStarsFiveAwakened => stars >= 5 && awaken >= 5,
+                    GearScanHeroFilter.SixStarsSixAwakened => stars >= 6 && awaken >= 6,
+                    _ => true,
+                };
+                if (included)
+                    filteredHeroes.Add((JsonObject)hero.DeepClone());
+            }
+        }
+
+        var normalizedJson = new JsonObject
+        {
+            ["items"] = filteredItems,
+            ["heroes"] = filteredHeroes,
+        }.ToJsonString(new JsonSerializerOptions { WriteIndented = false });
+
+        var levelZeroCount = filteredItems.Count(n => n is JsonObject obj && GetInt(obj, "level") == 0);
+        return new GearScanResult(
+            normalizedJson,
+            filteredItems.Count,
+            filteredHeroes.Count,
+            levelZeroCount,
+            InferredLevelItemCount: 0);
+    }
+
+    private static bool IsIntegerInRange(JsonNode? node, int minimum, int maximum)
+        => node is JsonValue value && value.TryGetValue<double>(out var number)
+            && double.IsFinite(number) && number == Math.Truncate(number)
+            && number >= minimum && number <= maximum;
+
+    private static bool IsValidStat(JsonNode? node)
+        => node is JsonObject stat && StatTypes.Values.Contains(GetString(stat, "type"))
+            && stat["value"] is JsonValue value && value.TryGetValue<double>(out var number)
+            && double.IsFinite(number) && number >= 0;
 }

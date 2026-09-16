@@ -138,6 +138,26 @@ public class ImagePreprocessor
     }
 
     /// <summary>
+    /// 将 Bitmap 转为 24 位 BGR Mat（MatToBitmap 的逆操作），用于内存中检测而不落盘。
+    /// </summary>
+    public static Mat BitmapToMat(Bitmap source)
+    {
+        var bitmapData = source.LockBits(
+            new Rectangle(0, 0, source.Width, source.Height),
+            System.Drawing.Imaging.ImageLockMode.ReadOnly,
+            System.Drawing.Imaging.PixelFormat.Format24bppRgb);
+        try
+        {
+            using var wrapped = Mat.FromPixelData(source.Height, source.Width, MatType.CV_8UC3, bitmapData.Scan0, bitmapData.Stride);
+            return wrapped.Clone();
+        }
+        finally
+        {
+            source.UnlockBits(bitmapData);
+        }
+    }
+
+    /// <summary>
     /// 将 Mat 转换为 Bitmap。
     /// </summary>
     public static Bitmap MatToBitmap(Mat mat)

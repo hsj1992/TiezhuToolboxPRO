@@ -7,6 +7,7 @@ public partial class MainForm
     private AntdUI.TabPage _gearScanTab = null!;
     private AntdUI.Button _btnGearScanStart = null!;
     private AntdUI.Button _btnGearScanStop = null!;
+    private AntdUI.Button _btnGearScanImport = null!;
     private AntdUI.Button _btnGearScanExport = null!;
     private AntdUI.Button _btnGearScanClearLog = null!;
     private AntdUI.Select _comboGearScanMinimumEnhance = null!;
@@ -25,7 +26,8 @@ public partial class MainForm
     private const string HeroFilterFiveText = "至少5星且5觉醒";
     private const string HeroFilterSixText = "仅6星6觉醒";
 
-    private bool IsGearScanning => _gearScanCapture != null;
+    private bool _gearScanImporting;
+    private bool IsGearScanning => _gearScanCapture != null || _gearScanCancellation != null || _gearScanImporting;
 
     private Control CreateGearScanContent()
     {
@@ -67,7 +69,7 @@ public partial class MainForm
         };
         var privacy = new Label
         {
-            Text = "支持国际服（3333）与中国服（5222）自动识别；无需 Python/Npcap/Wireshark，游戏数据全程仅在本机处理。",
+            Text = "支持国际服（3333）与中国服（5222）自动识别；导入已有抓包或 gear.txt 无需管理员权限，游戏数据全程仅在本机处理。",
             ForeColor = AdviceContinueColor,
             Font = new Font("Microsoft YaHei UI", 9.5F, FontStyle.Bold),
             Location = new Point(24, 80),
@@ -132,7 +134,7 @@ public partial class MainForm
             Text = "开始扫描",
             Font = new Font("Microsoft YaHei UI", 9.75F, FontStyle.Bold),
             Anchor = AnchorStyles.Top | AnchorStyles.Right,
-            Location = new Point(632, 164),
+            Location = new Point(512, 164),
             Size = new Size(104, 34),
             Radius = 6,
             Type = AntdUI.TTypeMini.Primary,
@@ -142,7 +144,7 @@ public partial class MainForm
         {
             Text = "停止并解析",
             Anchor = AnchorStyles.Top | AnchorStyles.Right,
-            Location = new Point(744, 164),
+            Location = new Point(624, 164),
             Size = new Size(112, 34),
             Radius = 6,
             Enabled = false,
@@ -152,23 +154,41 @@ public partial class MainForm
             ForeColor = AdviceGiveUpColor,
         };
         _btnGearScanStop.Click += btnGearScanStop_Click;
+        _btnGearScanImport = new AntdUI.Button
+        {
+            Text = "导入抓包/数据",
+            Anchor = AnchorStyles.Top | AnchorStyles.Right,
+            Location = new Point(744, 164),
+            Size = new Size(124, 34),
+            Radius = 6,
+            BorderWidth = 1,
+            DefaultBack = Color.White,
+            DefaultBorderColor = AccentColor,
+            ForeColor = AccentColor,
+        };
+        _btnGearScanImport.Click += btnGearScanImport_Click;
         _btnGearScanExport = new AntdUI.Button
         {
             Text = "导出 gear.txt",
             Anchor = AnchorStyles.Top | AnchorStyles.Right,
-            Location = new Point(864, 164),
+            Location = new Point(876, 164),
             Size = new Size(120, 34),
             Radius = 6,
             Enabled = false,
         };
         _btnGearScanExport.Click += btnGearScanExport_Click;
 
+        controlCard.AllowDrop = true;
+        controlCard.DragEnter += GearScan_DragEnter;
+        controlCard.DragDrop += GearScan_DragDrop;
+
         controlCard.Resize += (_, _) =>
         {
             hint.Width = Math.Max(ScalePixel(360), controlCard.ClientSize.Width - ScalePixel(48));
             privacy.Width = hint.Width;
             _btnGearScanExport.Left = controlCard.ClientSize.Width - ScalePixel(142);
-            _btnGearScanStop.Left = _btnGearScanExport.Left - ScalePixel(120);
+            _btnGearScanImport.Left = _btnGearScanExport.Left - ScalePixel(132);
+            _btnGearScanStop.Left = _btnGearScanImport.Left - ScalePixel(120);
             _btnGearScanStart.Left = _btnGearScanStop.Left - ScalePixel(112);
         };
         controlCard.Controls.AddRange(new Control[]
@@ -176,7 +196,7 @@ public partial class MainForm
             title, hint, privacy, enhanceLabel, _comboGearScanMinimumEnhance,
             heroFilterLabel, _comboGearScanHeroFilter,
             _chkGearScanKeepCapture,
-            _btnGearScanStart, _btnGearScanStop, _btnGearScanExport,
+            _btnGearScanStart, _btnGearScanStop, _btnGearScanImport, _btnGearScanExport,
         });
 
         var logCard = new Panel
@@ -255,6 +275,9 @@ public partial class MainForm
 
     private async void btnGearScanStart_Click(object? sender, EventArgs e)
     {
+        if (_shutdownRequested)
+            return;
+        using var operation = TrackOperation();
         if (IsGearScanning)
             return;
         if (!GearScanCapture.IsSupported)
@@ -295,6 +318,9 @@ public partial class MainForm
 
     private async void btnGearScanStop_Click(object? sender, EventArgs e)
     {
+        if (_shutdownRequested)
+            return;
+        using var operation = TrackOperation();
         if (_gearScanCapture == null || _gearScanCancellation == null)
             return;
 
@@ -305,15 +331,15 @@ public partial class MainForm
         AppendGearScanLog("正在停止抓包并提取目标端口数据…", TextDarkColor);
         try
         {
-            var streams = await capture.StopAndExtractAsync(_gearScanCancellation.Token);
-            AppendGearScanLog($"已重组 {streams.Count} 段游戏数据，正在本机解密并解析…", TextDarkColor);
+            await capture.StopAndConvertAsync(_gearScanCancellation.Token);
+            AppendGearScanLog("抓包格式转换完成，正在本机重组、解密并解析…", TextDarkColor);
             _lblGearScanState.Text = "本地解析中…";
 
             _gearScanResult = await Task.Run(
                 () => new EpicSevenLocalGearParser().Parse(
                     capture.PcapngPath,
                     _activeGearScanMinimumEnhance,
-                    _activeGearScanHeroFilter),
+                    _activeGearScanHeroFilter, _gearScanCancellation.Token),
                 _gearScanCancellation.Token);
             succeeded = true;
             _lblGearScanStats.Text = $"装备 {_gearScanResult.ItemCount} · 英雄 {_gearScanResult.HeroCount}";
@@ -380,6 +406,145 @@ public partial class MainForm
         }
     }
 
+    private void btnGearScanImport_Click(object? sender, EventArgs e)
+    {
+        if (_shutdownRequested) return;
+        if (IsGearScanning)
+        {
+            AppendGearScanLog("当前正在抓包或解析中，请先停止或等待完成。", AdviceGambleColor);
+            return;
+        }
+
+        using var dialog = new OpenFileDialog
+        {
+            Title = "选择离线抓包文件 (.pcapng) 或 Fribbels 装备数据 (.txt / .json)",
+            Filter = "支持的文件 (*.pcapng;*.txt;*.json)|*.pcapng;*.txt;gear.txt;*.json|PCAPNG 抓包文件 (*.pcapng)|*.pcapng|Fribbels 装备数据 (*.txt;*.json)|*.txt;gear.txt;*.json|所有文件 (*.*)|*.*",
+            Multiselect = false,
+        };
+        if (dialog.ShowDialog(this) != DialogResult.OK || string.IsNullOrWhiteSpace(dialog.FileName))
+            return;
+
+        _ = ImportOfflineFileAsync(dialog.FileName);
+    }
+
+    private void GearScan_DragEnter(object? sender, DragEventArgs e)
+    {
+        if (_shutdownRequested || IsGearScanning)
+        {
+            e.Effect = DragDropEffects.None;
+            return;
+        }
+        if (e.Data?.GetDataPresent(DataFormats.FileDrop) == true)
+        {
+            var files = (string[]?)e.Data.GetData(DataFormats.FileDrop);
+            if (files != null && files.Length > 0)
+            {
+                var ext = Path.GetExtension(files[0]).ToLowerInvariant();
+                if (ext is ".pcapng" or ".txt" or ".json")
+                {
+                    e.Effect = DragDropEffects.Copy;
+                    return;
+                }
+            }
+        }
+        e.Effect = DragDropEffects.None;
+    }
+
+    private void GearScan_DragDrop(object? sender, DragEventArgs e)
+    {
+        if (e.Data?.GetDataPresent(DataFormats.FileDrop) != true)
+            return;
+
+        var files = (string[]?)e.Data.GetData(DataFormats.FileDrop);
+        if (files == null || files.Length == 0)
+            return;
+
+        if (_shutdownRequested) return;
+        if (IsGearScanning)
+        {
+            AppendGearScanLog("当前正在抓包或解析中，请先停止或等待完成。", AdviceGambleColor);
+            return;
+        }
+
+        _ = ImportOfflineFileAsync(files[0]);
+    }
+
+    private async Task ImportOfflineFileAsync(string filePath)
+    {
+        if (_shutdownRequested || IsGearScanning) return;
+        if (!File.Exists(filePath))
+        {
+            AppendGearScanLog("未找到指定文件：" + filePath, AdviceGiveUpColor);
+            return;
+        }
+
+        var ext = Path.GetExtension(filePath).ToLowerInvariant();
+        if (ext is not (".pcapng" or ".txt" or ".json"))
+        {
+            AppendGearScanLog("不支持的文件格式，仅支持 .pcapng 抓包文件或 .txt / .json 装备导出数据。", AdviceGiveUpColor);
+            return;
+        }
+
+        using var operation = TrackOperation();
+        var token = _shutdownCancellation.Token;
+        _gearScanImporting = true;
+        var fileName = Path.GetFileName(filePath);
+        AppendGearScanLog($"开始离线导入 [{fileName}]…", TextDarkColor);
+        SetGearScanUi(running: false, processing: true, state: "离线导入中…", stateColor: AccentColor);
+
+        var minEnhance = GetGearScanMinimumEnhance();
+        var heroFilter = GetGearScanHeroFilter();
+
+        try
+        {
+            if (ext == ".pcapng")
+            {
+                AppendGearScanLog("正在本机重组、解密并解析 PCAPNG 抓包…", TextDarkColor);
+                var result = await Task.Run(() => new EpicSevenLocalGearParser().Parse(filePath, minEnhance, heroFilter, token), token);
+                token.ThrowIfCancellationRequested();
+                _gearScanResult = result;
+            }
+            else
+            {
+                AppendGearScanLog("正在读取并校验 Fribbels 格式装备数据…", TextDarkColor);
+                var text = await File.ReadAllTextAsync(filePath, token);
+                var result = await Task.Run(() => FribbelsGearExporter.ImportGearText(text, minEnhance, heroFilter, token), token);
+                token.ThrowIfCancellationRequested();
+                _gearScanResult = result;
+            }
+
+            _lblGearScanStats.Text = $"装备 {_gearScanResult.ItemCount} · 英雄 {_gearScanResult.HeroCount}";
+            var levelZero = _gearScanResult.LevelZeroItemCount > 0
+                ? $"；其中 {_gearScanResult.LevelZeroItemCount} 件等级为 0，导入 Fribbels 后需手动修正"
+                : string.Empty;
+            var inferredLevel = _gearScanResult.InferredLevelItemCount > 0
+                ? $"；已按不可重铸的 88 级装备修复 {_gearScanResult.InferredLevelItemCount} 件未收录活动装备"
+                : string.Empty;
+
+            AppendGearScanLog(
+                $"离线导入完成：{_gearScanResult.ItemCount} 件装备、{_gearScanResult.HeroCount} 名英雄" +
+                $"（{GetGearScanHeroFilterText(heroFilter)}）{levelZero}{inferredLevel}。",
+                AdviceContinueColor);
+            SetGearScanUi(running: false, processing: false, state: "可导出", AdviceContinueColor);
+            UpdateStatus($"离线导入完成：{_gearScanResult.ItemCount} 件装备，可重新导出 gear.txt");
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
+        {
+            // 关闭流程负责状态展示；取消后不再发布结果。
+        }
+        catch (Exception ex)
+        {
+            AppendGearScanLog("离线导入失败：" + ex.Message, AdviceGiveUpColor);
+            WriteDebugLog("离线导入失败：" + ex);
+            SetGearScanUi(running: false, processing: false, state: "导入失败", AdviceGiveUpColor);
+            UpdateStatus("离线导入失败：" + ex.Message);
+        }
+        finally
+        {
+            _gearScanImporting = false;
+        }
+    }
+
     private int GetGearScanMinimumEnhance()
     {
         var value = _comboGearScanMinimumEnhance.SelectedValue as string ?? _comboGearScanMinimumEnhance.Text;
@@ -409,9 +574,10 @@ public partial class MainForm
     {
         _btnGearScanStart.Enabled = !running && !processing;
         _btnGearScanStop.Enabled = running && !processing;
+        _btnGearScanImport.Enabled = !running && !processing;
         _btnGearScanExport.Enabled = !running && !processing && _gearScanResult != null;
-        _comboGearScanMinimumEnhance.Enabled = !running;
-        _comboGearScanHeroFilter.Enabled = !running;
+        _comboGearScanMinimumEnhance.Enabled = !running && !processing;
+        _comboGearScanHeroFilter.Enabled = !running && !processing;
         _lblGearScanState.Text = state;
         _lblGearScanState.ForeColor = stateColor;
     }
@@ -429,15 +595,25 @@ public partial class MainForm
         _gearScanLog.ScrollToCaret();
     }
 
-    private async Task FinishGearScanCaptureAsync(bool keepDiagnostics)
+    private async Task FinishGearScanCaptureAsync(bool keepDiagnostics, bool throwOnFailure = false)
     {
         var capture = _gearScanCapture;
-        _gearScanCapture = null;
         if (capture != null)
         {
-            await capture.DisposeAsync();
+            try
+            {
+                await capture.DisposeAsync();
+            }
+            catch (Exception ex) when (!throwOnFailure)
+            {
+                WriteDebugLog("装备扫描收尾失败：" + ex);
+                AppendGearScanLog("抓包辅助进程尚未退出，请关闭窗口重试收尾：" + ex.Message, AdviceGiveUpColor);
+                SetGearScanUi(running: true, processing: true, state: "等待收尾", AdviceGambleColor);
+                return;
+            }
             capture.Cleanup(keepDiagnostics);
         }
+        _gearScanCapture = null;
         _gearScanCancellation?.Dispose();
         _gearScanCancellation = null;
     }

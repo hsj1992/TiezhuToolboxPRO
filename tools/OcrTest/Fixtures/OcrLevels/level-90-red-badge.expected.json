@@ -1,0 +1,15 @@
+{
+  "Level": 90,
+  "EnhanceLevel": 15,
+  "Quality": "英雄头盔",
+  "MainStatName": "生命值",
+  "MainStatValue": "2835",
+  "SetName": "免疫套装",
+  "Score": 63.5,
+  "SubStats": [
+    { "Name": "生命值", "Value": "7%", "RollCount": 0 },
+    { "Name": "暴击率", "Value": "21%", "RollCount": 3 },
+    { "Name": "速度", "Value": "9", "RollCount": 1 },
+    { "Name": "攻击力", "Value": "7%", "RollCount": 0 }
+  ]
+}

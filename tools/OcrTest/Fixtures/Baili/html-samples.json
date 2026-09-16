@@ -1,0 +1,340 @@
+[
+  {
+    "set": "set_cri",
+    "slot": "helm",
+    "main": "Health",
+    "stats": {
+      "eff": 27.0,
+      "def_pct": 27.0,
+      "res": 19.0,
+      "atk_pct": 9.0
+    },
+    "grade": 82.0,
+    "score": 5.67
+  },
+  {
+    "set": "set_speed",
+    "slot": "armor",
+    "main": "Defense",
+    "stats": {
+      "hp_pct": 17.0,
+      "def_pct": 26.0,
+      "res": 19.0,
+      "eff": 19.0
+    },
+    "grade": 81.0,
+    "score": 21.0
+  },
+  {
+    "set": "set_warfare",
+    "slot": "boot",
+    "main": "DefensePercent",
+    "stats": {
+      "atk_pct": 27.0,
+      "eff": 19.0,
+      "crit": 12.0,
+      "res": 17.0
+    },
+    "grade": 81.0,
+    "score": 5.0
+  },
+  {
+    "set": "set_weakening",
+    "slot": "armor",
+    "main": "Defense",
+    "stats": {
+      "def_pct": 18.0,
+      "spd": 14.0,
+      "cdmg": 24.0,
+      "hp_pct": 8.0
+    },
+    "grade": 81.0,
+    "score": 5.0
+  },
+  {
+    "set": "set_torrent",
+    "slot": "armor",
+    "main": "Defense",
+    "stats": {
+      "spd": 18.0,
+      "flat_def": 44.0,
+      "crit": 12.0,
+      "res": 19.0
+    },
+    "grade": 80.08,
+    "score": 15.47
+  },
+  {
+    "set": "set_acc",
+    "slot": "weapon",
+    "main": "Attack",
+    "stats": {
+      "atk_pct": 19.0,
+      "hp_pct": 28.0,
+      "res": 9.0,
+      "eff": 24.0
+    },
+    "grade": 80.0,
+    "score": 18.33
+  },
+  {
+    "set": "set_fervor",
+    "slot": "neck",
+    "main": "CriticalHitDamagePercent",
+    "stats": {
+      "eff": 18.0,
+      "crit": 11.0,
+      "atk_pct": 27.0,
+      "hp_pct": 18.0
+    },
+    "grade": 79.5,
+    "score": 4.0
+  },
+  {
+    "set": "set_penetration",
+    "slot": "armor",
+    "main": "Defense",
+    "stats": {
+      "eff": 28.0,
+      "flat_def": 44.0,
+      "crit": 5.0,
+      "spd": 18.0
+    },
+    "grade": 78.58,
+    "score": 12.97
+  },
+  {
+    "set": "set_torrent",
+    "slot": "ring",
+    "main": "AttackPercent",
+    "stats": {
+      "hp_pct": 9.0,
+      "spd": 5.0,
+      "crit": 12.0,
+      "cdmg": 36.0
+    },
+    "grade": 77.5,
+    "score": 2.67
+  },
+  {
+    "set": "set_immunity",
+    "slot": "boot",
+    "main": "Speed",
+    "stats": {
+      "hp_pct": 26.0,
+      "def_pct": 17.0,
+      "res": 18.0,
+      "eff": 16.0
+    },
+    "grade": 77.0,
+    "score": 2.33
+  },
+  {
+    "set": "set_penetration",
+    "slot": "neck",
+    "main": "CriticalHitDamagePercent",
+    "stats": {
+      "hp_pct": 15.0,
+      "crit": 11.0,
+      "spd": 18.0,
+      "atk_pct": 9.0
+    },
+    "grade": 76.5,
+    "score": 9.5
+  },
+  {
+    "set": "set_cri_dmg",
+    "slot": "neck",
+    "main": "CriticalHitDamagePercent",
+    "stats": {
+      "hp_pct": 27.0,
+      "atk_pct": 9.0,
+      "spd": 9.0,
+      "crit": 15.0
+    },
+    "grade": 76.5,
+    "score": 2.0
+  },
+  {
+    "set": "set_immunity",
+    "slot": "ring",
+    "main": "HealthPercent",
+    "stats": {
+      "atk_pct": 18.0,
+      "def_pct": 9.0,
+      "spd": 16.0,
+      "crit": 11.0
+    },
+    "grade": 75.5,
+    "score": 1.33
+  },
+  {
+    "set": "set_acc",
+    "slot": "ring",
+    "main": "AttackPercent",
+    "stats": {
+      "hp_pct": 8.0,
+      "def_pct": 18.0,
+      "spd": 7.0,
+      "eff": 35.0
+    },
+    "grade": 75.0,
+    "score": 1.0
+  },
+  {
+    "set": "set_speed",
+    "slot": "ring",
+    "main": "AttackPercent",
+    "stats": {
+      "hp_pct": 27.0,
+      "spd": 12.0,
+      "crit": 6.0,
+      "cdmg": 13.0
+    },
+    "grade": 74.62,
+    "score": 0
+  },
+  {
+    "set": "set_torrent",
+    "slot": "neck",
+    "main": "CriticalHitDamagePercent",
+    "stats": {
+      "atk_pct": 23.0,
+      "def_pct": 8.0,
+      "spd": 18.0,
+      "crit": 5.0
+    },
+    "grade": 74.5,
+    "score": 5.6
+  },
+  {
+    "set": "set_cri_dmg",
+    "slot": "neck",
+    "main": "CriticalHitDamagePercent",
+    "stats": {
+      "atk_pct": 33.0,
+      "def_pct": 9.0,
+      "spd": 8.0,
+      "crit": 11.0
+    },
+    "grade": 74.5,
+    "score": 0
+  },
+  {
+    "set": "set_speed",
+    "slot": "ring",
+    "main": "HealthPercent",
+    "stats": {
+      "spd": 17.0,
+      "def_pct": 25.0,
+      "res": 9.0,
+      "flat_def": 40.0
+    },
+    "grade": 74.44,
+    "score": 0
+  },
+  {
+    "set": "set_res",
+    "slot": "boot",
+    "main": "Speed",
+    "stats": {
+      "hp_pct": 9.0,
+      "def_pct": 24.0,
+      "res": 23.0,
+      "eff": 18.0
+    },
+    "grade": 74.0,
+    "score": 0
+  },
+  {
+    "set": "set_fervor",
+    "slot": "boot",
+    "main": "Defense",
+    "stats": {
+      "def_pct": 17.0,
+      "crit": 10.0,
+      "cdmg": 30.0,
+      "atk_pct": 7.0
+    },
+    "grade": 72.75,
+    "score": 0
+  },
+  {
+    "set": "set_speed",
+    "slot": "helm",
+    "main": "Health",
+    "stats": {
+      "crit": 15.0,
+      "def_pct": 15.0,
+      "spd": 10.0,
+      "hp_pct": 14.0
+    },
+    "grade": 71.5,
+    "score": 1.5
+  },
+  {
+    "set": "set_torrent",
+    "slot": "armor",
+    "main": "Defense",
+    "stats": {
+      "spd": 9.0,
+      "crit": 23.0,
+      "cdmg": 8.0,
+      "hp_pct": 9.0
+    },
+    "grade": 70.5,
+    "score": 0
+  },
+  {
+    "set": "set_acc",
+    "slot": "ring",
+    "main": "AttackPercent",
+    "stats": {
+      "eff": 27.0,
+      "def_pct": 16.0,
+      "spd": 3.0,
+      "cdmg": 18.0
+    },
+    "grade": 69.25,
+    "score": 0
+  },
+  {
+    "set": "set_max_hp",
+    "slot": "ring",
+    "main": "EffectResistancePercent",
+    "stats": {
+      "def_pct": 25.0,
+      "crit": 6.0,
+      "spd": 4.0,
+      "atk_pct": 25.0
+    },
+    "grade": 67.0,
+    "score": 0
+  },
+  {
+    "set": "set_speed",
+    "slot": "helm",
+    "main": "Health",
+    "stats": {
+      "eff": 17.0,
+      "res": 31.0,
+      "spd": 4.0,
+      "crit": 6.0
+    },
+    "grade": 65.0,
+    "score": 0
+  },
+  {
+    "set": "set_torrent",
+    "slot": "boot",
+    "main": "Speed",
+    "stats": {
+      "res": 12.0,
+      "def_pct": 6.0,
+      "flat_atk": 206.0,
+      "crit": 10.0
+    },
+    "grade": 51.28,
+    "score": 0
+  }
+]

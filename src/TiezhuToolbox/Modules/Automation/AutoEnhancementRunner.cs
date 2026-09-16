@@ -51,8 +51,11 @@ public sealed record AutoEnhancementOptions(
     bool SpeedSetRequiresSpeed,
     bool CriticalNecklaceMainStatRule,
     IReadOnlySet<string> DisabledDemandProfiles,
+    bool SimulateConversionStone,
+    bool ConversionPreferProfileScore,
     TimeSpan UiTimeout,
-    TimeSpan AnimationMinimumWait)
+    TimeSpan AnimationMinimumWait,
+    int ConversionStonePercent = 80)
 {
     public static AutoEnhancementOptions CreateDefault(
         int maxEquipment,
@@ -65,7 +68,10 @@ public sealed record AutoEnhancementOptions(
         bool heroicOnlyGambleSpeed = false,
         bool speedSetRequiresSpeed = true,
         bool criticalNecklaceMainStatRule = true,
-        IReadOnlySet<string>? disabledDemandProfiles = null)
+        IReadOnlySet<string>? disabledDemandProfiles = null,
+        bool simulateConversionStone = false,
+        bool conversionPreferProfileScore = false,
+        int conversionStonePercent = 80)
         => new(
             Math.Clamp(maxEquipment, 1, 999),
             leftThreshold,
@@ -80,8 +86,10 @@ public sealed record AutoEnhancementOptions(
             disabledDemandProfiles == null
                 ? new HashSet<string>(StringComparer.Ordinal)
                 : new HashSet<string>(disabledDemandProfiles, StringComparer.Ordinal),
+            simulateConversionStone,
+            conversionPreferProfileScore,
             TimeSpan.FromSeconds(10),
-            TimeSpan.FromSeconds(4));
+            TimeSpan.FromSeconds(4), Math.Clamp(conversionStonePercent, 0, 100));
 }
 
 public sealed record AutoEnhancementResult(
@@ -113,6 +121,9 @@ public sealed class AutoEnhancementRunner : IDisposable
     private int _sold;
     private int _extracted;
     private readonly List<ReforgeEquipmentSummary> _reforgeEquipment = new();
+    // 最近一帧的原始 PNG（字节所有权仍属队列/调用方，帧释放不影响），供失败时优先保留诊断。
+    private byte[]? _latestPngBytes;
+    private long _latestFrameNumber;
 
     public AutoEnhancementRunner(
         string serial,
@@ -128,10 +139,38 @@ public sealed class AutoEnhancementRunner : IDisposable
 
     public async Task<AutoEnhancementResult> RunAsync(CancellationToken cancellationToken)
     {
+        try
+        {
+            return await RunCoreAsync(cancellationToken);
+        }
+        catch (Exception)
+        {
+            // 失败帧优先保留诊断：队列满时淘汰普通调试项。
+            if (_latestPngBytes != null)
+            {
+                try
+                {
+                    var failPath = ScreenshotHelper.ComposeScreenshotPath(
+                        $"auto_{_processed + 1:000}_fail_f{_latestFrameNumber:D6}");
+                    DiagnosticSaveQueue.EnqueueRawPng(_latestPngBytes, failPath, priority: true);
+                }
+                catch
+                {
+                    // 诊断入队失败不影响错误传递
+                }
+            }
+            throw;
+        }
+    }
+
+    private async Task<AutoEnhancementResult> RunCoreAsync(CancellationToken cancellationToken)
+    {
         Report(AutoEnhancementLogLevel.Info,
             $"自动强化已启动，设备 {_serial}，本次最多处理 {_options.MaxEquipment} 件装备，" +
             $"淘汰装备处理方式：{DisposalDisplayName}，紫装规则：{(_options.HeroicOnlyGambleSpeed ? "只赌速度" : "按常规评分")}，" +
-            $"速度套速度规则：{(_options.SpeedSetRequiresSpeed ? "开启" : "关闭")}，暴击项链规则：{(_options.CriticalNecklaceMainStatRule ? "开启" : "关闭")}，" +
+            $"速度套速度规则：{(_options.SpeedSetRequiresSpeed ? "开启" : "关闭")}，百里类别项链规则：{(_options.CriticalNecklaceMainStatRule ? "开启" : "关闭")}，" +
+            $"{_options.ConversionStonePercent}%转换石模拟：{(_options.SimulateConversionStone ? "开启" : "关闭")}" +
+            $"{(_options.SimulateConversionStone && _options.ConversionPreferProfileScore ? "（侧写加权分优先）" : "")}，" +
             $"符合保留条件后：{(_options.StopOnValuableEquipment ? "停止" : "返回背包继续")}");
 
         while (_processed < _options.MaxEquipment)
@@ -146,17 +185,18 @@ public sealed class AutoEnhancementRunner : IDisposable
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 using var screenshot = await CaptureAsync(cancellationToken);
-                var screen = _matcher.DetectScreen(screenshot, out var screenConfidence);
+                var screen = _matcher.DetectScreen(screenshot.Mat, out var screenConfidence);
                 if (screen != AutomationGameScreen.EnhanceEquipment)
                     throw new InvalidOperationException(
                         $"OCR 前界面确认失败：期望“强化装备”，实际 {DescribeScreen(screen)}（{screenConfidence:P1}）");
 
-                var path = ScreenshotHelper.SaveBitmap(
-                    screenshot,
-                    $"auto_{_processed + 1:000}_stage_{DateTime.Now:HHmmssfff}");
+                var path = ScreenshotHelper.ComposeScreenshotPath(
+                    $"auto_{_processed + 1:000}_stage_f{screenshot.FrameNumber:D6}");
+                path = DiagnosticSaveQueue.EnqueueRawPng(screenshot.PngBytes, path);
                 Report(AutoEnhancementLogLevel.Info, $"已保存判定截图：{path}");
 
-                var info = await _ocrEngine.RecognizeAsync(path);
+                var info = await _ocrEngine.RecognizeAsync(
+                    screenshot.Mat, path, cancellationToken);
                 cancellationToken.ThrowIfCancellationRequested();
                 EnsureValidEquipmentInfo(info);
                 if (expectedEnhanceLevel is int expected && info.EnhanceLevel < expected)
@@ -176,7 +216,9 @@ public sealed class AutoEnhancementRunner : IDisposable
                     _options.HeroicOnlyGambleSpeed,
                     _options.SpeedSetRequiresSpeed,
                     _options.CriticalNecklaceMainStatRule,
-                    _options.DisabledDemandProfiles);
+                    _options.DisabledDemandProfiles,
+                    _options.SimulateConversionStone,
+                    _options.ConversionPreferProfileScore, conversionStonePercent: _options.ConversionStonePercent);
                 Report(AutoEnhancementLogLevel.Recognition,
                     $"强化判断：{advice.Text}；{advice.Detail}");
 
@@ -245,7 +287,7 @@ public sealed class AutoEnhancementRunner : IDisposable
     private async Task EnterEnhancementScreenAsync(CancellationToken cancellationToken)
     {
         using var screenshot = await CaptureAsync(cancellationToken);
-        var screen = _matcher.DetectScreen(screenshot, out var confidence);
+        var screen = _matcher.DetectScreen(screenshot.Mat, out var confidence);
         switch (screen)
         {
             case AutomationGameScreen.EnhanceEquipment:
@@ -275,7 +317,7 @@ public sealed class AutoEnhancementRunner : IDisposable
     }
 
     private async Task EnhanceToTargetAsync(
-        Bitmap enhancementScreenshot,
+        ScreenshotFrame enhancementScreenshot,
         int targetLevel,
         CancellationToken cancellationToken)
     {
@@ -300,7 +342,7 @@ public sealed class AutoEnhancementRunner : IDisposable
         using var completed = await WaitForAnimationCompletionAsync(_options.UiTimeout, cancellationToken);
     }
 
-    private async Task DisposeRejectedEquipmentAsync(Bitmap screenshot, CancellationToken cancellationToken)
+    private async Task DisposeRejectedEquipmentAsync(ScreenshotFrame screenshot, CancellationToken cancellationToken)
     {
         var isSell = _options.DisposalMethod == EquipmentDisposalMethod.Sell;
         var actionTemplate = isSell ? AutomationTemplate.Sell : AutomationTemplate.Extract;
@@ -343,7 +385,7 @@ public sealed class AutoEnhancementRunner : IDisposable
         await Task.Delay(350, cancellationToken);
 
         using var selected = await CaptureAsync(cancellationToken);
-        var screen = _matcher.DetectScreen(selected, out var confidence);
+        var screen = _matcher.DetectScreen(selected.Mat, out var confidence);
         if (screen != AutomationGameScreen.Backpack)
         {
             throw new InvalidOperationException(
@@ -352,12 +394,12 @@ public sealed class AutoEnhancementRunner : IDisposable
     }
 
     private async Task ClickTemplateAsync(
-        Bitmap screenshot,
+        ScreenshotFrame screenshot,
         AutomationTemplate template,
         string displayName,
         CancellationToken cancellationToken)
     {
-        var match = _matcher.Find(screenshot, template);
+        var match = _matcher.Find(screenshot.Mat, template);
         if (!match.IsMatch())
         {
             throw new InvalidOperationException(
@@ -369,7 +411,7 @@ public sealed class AutoEnhancementRunner : IDisposable
         await Task.Run(() => AdbHelper.Tap(_serial, match.Center.X, match.Center.Y), cancellationToken);
     }
 
-    private async Task<Bitmap> WaitForScreenAsync(
+    private async Task<ScreenshotFrame> WaitForScreenAsync(
         AutomationGameScreen expected,
         TimeSpan timeout,
         CancellationToken cancellationToken)
@@ -381,7 +423,7 @@ public sealed class AutoEnhancementRunner : IDisposable
         {
             cancellationToken.ThrowIfCancellationRequested();
             var screenshot = await CaptureAsync(cancellationToken);
-            lastScreen = _matcher.DetectScreen(screenshot, out lastConfidence);
+            lastScreen = _matcher.DetectScreen(screenshot.Mat, out lastConfidence);
             if (lastScreen == expected)
                 return screenshot;
             screenshot.Dispose();
@@ -392,7 +434,7 @@ public sealed class AutoEnhancementRunner : IDisposable
             $"等待{DescribeScreen(expected)}超时；最后检测到 {DescribeScreen(lastScreen)}（{lastConfidence:P1}）");
     }
 
-    private async Task<Bitmap> WaitForRegisteredMaterialsAsync(
+    private async Task<ScreenshotFrame> WaitForRegisteredMaterialsAsync(
         TimeSpan timeout,
         CancellationToken cancellationToken)
     {
@@ -401,9 +443,9 @@ public sealed class AutoEnhancementRunner : IDisposable
         {
             cancellationToken.ThrowIfCancellationRequested();
             var screenshot = await CaptureAsync(cancellationToken);
-            var screen = _matcher.DetectScreen(screenshot, out _);
+            var screen = _matcher.DetectScreen(screenshot.Mat, out _);
             if (screen == AutomationGameScreen.EnhanceEquipment
-                && _matcher.HasRegisteredMaterials(screenshot))
+                && _matcher.HasRegisteredMaterials(screenshot.Mat))
             {
                 return screenshot;
             }
@@ -414,7 +456,7 @@ public sealed class AutoEnhancementRunner : IDisposable
         throw new TimeoutException("选择强化等级后未检测到已登记的强化材料，可能是材料不足");
     }
 
-    private async Task<Bitmap> WaitForAnimationCompletionAsync(
+    private async Task<ScreenshotFrame> WaitForAnimationCompletionAsync(
         TimeSpan timeout,
         CancellationToken cancellationToken)
     {
@@ -423,7 +465,7 @@ public sealed class AutoEnhancementRunner : IDisposable
         {
             cancellationToken.ThrowIfCancellationRequested();
             var screenshot = await CaptureAsync(cancellationToken);
-            var screen = _matcher.DetectScreen(screenshot, out _);
+            var screen = _matcher.DetectScreen(screenshot.Mat, out _);
             if (screen == AutomationGameScreen.EnhancementRewardPopup)
             {
                 Report(AutoEnhancementLogLevel.Warning,
@@ -444,10 +486,10 @@ public sealed class AutoEnhancementRunner : IDisposable
                 continue;
             }
 
-            var register = _matcher.Find(screenshot, AutomationTemplate.AutoRegister);
+            var register = _matcher.Find(screenshot.Mat, AutomationTemplate.AutoRegister);
             if (screen == AutomationGameScreen.EnhanceEquipment
                 && register.IsMatch()
-                && !_matcher.HasRegisteredMaterials(screenshot))
+                && !_matcher.HasRegisteredMaterials(screenshot.Mat))
             {
                 return screenshot;
             }
@@ -458,8 +500,14 @@ public sealed class AutoEnhancementRunner : IDisposable
         throw new TimeoutException("等待强化动画结束超时，未重新检测到可操作的强化界面");
     }
 
-    private async Task<Bitmap> CaptureAsync(CancellationToken cancellationToken)
-        => await Task.Run(() => AdbHelper.ScreenshotPng(_serial), cancellationToken);
+    private async Task<ScreenshotFrame> CaptureAsync(CancellationToken cancellationToken)
+        => await Task.Run(() =>
+        {
+            var frame = ScreenshotFrame.Capture(_serial);
+            _latestPngBytes = frame.PngBytes;
+            _latestFrameNumber = frame.FrameNumber;
+            return frame;
+        }, cancellationToken);
 
     private AutoEnhancementResult FinishForValuableEquipment(string message)
     {

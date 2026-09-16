@@ -52,8 +52,12 @@ public sealed class StarForgeRunner : IDisposable
 
             lastStats = recognition.Stats;
             var currentText = string.Join("，", lastStats.Select(stat => $"{stat.StatName} {stat.DisplayValue}"));
-            Report(changes, $"候选属性：{currentText}", isRecognition: true);
             var match = StarForgeRules.Match(lastStats, _targets);
+            var matchedTargets = _targets.Count(target => lastStats.Any(stat =>
+                string.Equals(stat.StatName, target.StatName, StringComparison.Ordinal)
+                && stat.Value >= target.MinimumValue));
+            Report(changes, $"候选属性：{currentText}", isRecognition: true,
+                matchedTargets: matchedTargets, targetCount: _targets.Count);
             if (match.IsMatch)
             {
                 return new StarForgeRunResult(
@@ -92,13 +96,15 @@ public sealed class StarForgeRunner : IDisposable
         for (var retry = 0; retry < 4; retry++)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            using var screenshot = await Task.Run(() => AdbHelper.ScreenshotPng(_serial), cancellationToken);
-            width = screenshot.Width;
-            height = screenshot.Height;
-            lastRecognition = await _ocr.RecognizeAsync(screenshot, cancellationToken);
+            // 内存直通：PNG 字节一次解码，识别失败时把原始字节优先交给诊断队列。
+            using var frame = await Task.Run(() => ScreenshotFrame.Capture(_serial), cancellationToken);
+            width = frame.Width;
+            height = frame.Height;
+            lastRecognition = await _ocr.RecognizeAsync(frame.Mat, cancellationToken);
             if (lastRecognition.IsReliable)
                 return (lastRecognition, width, height);
 
+            frame.EnqueueRawSave(priority: true);
             if (retry < 3)
                 await Task.Delay(300, cancellationToken);
         }
@@ -108,8 +114,14 @@ public sealed class StarForgeRunner : IDisposable
             + lastRecognition?.RawText);
     }
 
-    private void Report(int changes, string message, bool isRecognition = false)
-        => _progress?.Report(new StarForgeProgress(changes, message, isRecognition));
+    private void Report(
+        int changes,
+        string message,
+        bool isRecognition = false,
+        int matchedTargets = 0,
+        int targetCount = 0)
+        => _progress?.Report(new StarForgeProgress(
+            changes, message, isRecognition, matchedTargets, targetCount));
 
     private static string CreateStatSignature(IEnumerable<StarForgeStat> stats)
         => string.Join("|", stats.Select(stat => $"{stat.StatName}:{stat.Value:0.##}:{stat.IsPercent}"));

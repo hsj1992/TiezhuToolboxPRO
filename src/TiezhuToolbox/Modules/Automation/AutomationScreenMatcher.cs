@@ -101,7 +101,24 @@ public sealed class AutomationScreenMatcher : IDisposable
 
     public AutomationGameScreen DetectScreen(Bitmap screenshot, out double confidence)
     {
-        var reward = Find(screenshot, AutomationTemplate.RewardTitle);
+        ValidateAspectRatio(screenshot);
+        using var source = DecodeBitmap(screenshot, ImreadModes.Grayscale);
+        return DetectScreenCore(source, screenshot.Width, screenshot.Height, out confidence);
+    }
+
+    /// <summary>DetectScreen 的内存 Mat 重载：接受 3 通道 BGR 帧，避免位图重新编码再解码。</summary>
+    public AutomationGameScreen DetectScreen(Mat screenshot, out double confidence)
+    {
+        ValidateAspectRatio(screenshot.Width, screenshot.Height);
+        using var source = ToGrayscale(screenshot);
+        return DetectScreenCore(source, screenshot.Width, screenshot.Height, out confidence);
+    }
+
+    private AutomationGameScreen DetectScreenCore(Mat graySource, int sourceWidth, int sourceHeight, out double confidence)
+    {
+        // 归一化一次，全部模板匹配复用，避免每个按钮各缩放一遍原图。
+        using var normalized = Normalize(graySource);
+        var reward = FindNormalized(normalized, AutomationTemplate.RewardTitle, sourceWidth, sourceHeight);
         if (reward.IsMatch())
         {
             confidence = reward.Confidence;
@@ -109,8 +126,8 @@ public sealed class AutomationScreenMatcher : IDisposable
         }
 
         // 确认弹窗会保留并压暗底层强化界面，因此必须先于普通页面判断。
-        var sellConfirmation = Find(screenshot, AutomationTemplate.SellConfirmTitle);
-        var extractConfirmation = Find(screenshot, AutomationTemplate.ExtractConfirmTitle);
+        var sellConfirmation = FindNormalized(normalized, AutomationTemplate.SellConfirmTitle, sourceWidth, sourceHeight);
+        var extractConfirmation = FindNormalized(normalized, AutomationTemplate.ExtractConfirmTitle, sourceWidth, sourceHeight);
         if (sellConfirmation.IsMatch() || extractConfirmation.IsMatch())
         {
             if (sellConfirmation.Confidence >= extractConfirmation.Confidence)
@@ -123,8 +140,8 @@ public sealed class AutomationScreenMatcher : IDisposable
             return AutomationGameScreen.ExtractConfirmation;
         }
 
-        var backpack = Find(screenshot, AutomationTemplate.BackpackTitle);
-        var enhance = Find(screenshot, AutomationTemplate.EnhanceTitle);
+        var backpack = FindNormalized(normalized, AutomationTemplate.BackpackTitle, sourceWidth, sourceHeight);
+        var enhance = FindNormalized(normalized, AutomationTemplate.EnhanceTitle, sourceWidth, sourceHeight);
         var popupConfidence = new[]
         {
             AutomationTemplate.Target3,
@@ -132,7 +149,7 @@ public sealed class AutomationScreenMatcher : IDisposable
             AutomationTemplate.Target9,
             AutomationTemplate.Target12,
             AutomationTemplate.Target15,
-        }.Max(template => Find(screenshot, template).Confidence);
+        }.Max(template => FindNormalized(normalized, template, sourceWidth, sourceHeight).Confidence);
 
         if (enhance.IsMatch() && popupConfidence >= DefaultConfidenceThreshold)
         {
@@ -160,10 +177,50 @@ public sealed class AutomationScreenMatcher : IDisposable
     {
         ValidateAspectRatio(screenshot);
         using var source = DecodeBitmap(screenshot, ImreadModes.Grayscale);
-        using var normalized = new Mat();
-        Cv2.Resize(source, normalized, new OpenCvSharp.Size(ReferenceWidth, ReferenceHeight),
-            interpolation: InterpolationFlags.Area);
+        using var normalized = Normalize(source);
+        return FindNormalized(normalized, id, screenshot.Width, screenshot.Height);
+    }
 
+    /// <summary>Find 的内存 Mat 重载：接受 3 通道 BGR 帧。</summary>
+    public AutomationTemplateMatch Find(Mat screenshot, AutomationTemplate id)
+    {
+        ValidateAspectRatio(screenshot.Width, screenshot.Height);
+        using var gray = ToGrayscale(screenshot);
+        using var normalized = Normalize(gray);
+        return FindNormalized(normalized, id, screenshot.Width, screenshot.Height);
+    }
+
+    /// <summary>检查第一个材料槽是否出现了高饱和度材料图标。</summary>
+    public bool HasRegisteredMaterials(Bitmap screenshot)
+    {
+        ValidateAspectRatio(screenshot);
+        using var source = DecodeBitmap(screenshot, ImreadModes.Color);
+        return HasRegisteredMaterialsCore(source);
+    }
+
+    /// <summary>HasRegisteredMaterials 的内存 Mat 重载：接受 3 通道 BGR 帧。</summary>
+    public bool HasRegisteredMaterials(Mat screenshot)
+    {
+        ValidateAspectRatio(screenshot.Width, screenshot.Height);
+        return HasRegisteredMaterialsCore(screenshot);
+    }
+
+    private bool HasRegisteredMaterialsCore(Mat colorSource)
+    {
+        using var normalized = Normalize(colorSource);
+        // 原图第一个材料槽 (544,545)-(628,657)，这里按 1/2 缩放。
+        var slot = new Rect(272, 272, 42, 57);
+        using var roi = new Mat(normalized, slot);
+        using var hsv = new Mat();
+        Cv2.CvtColor(roi, hsv, ColorConversionCodes.BGR2HSV);
+        using var mask = new Mat();
+        Cv2.InRange(hsv, new Scalar(0, 70, 110), new Scalar(179, 255, 255), mask);
+        var coloredRatio = Cv2.CountNonZero(mask) / (double)(mask.Width * mask.Height);
+        return coloredRatio >= 0.05;
+    }
+
+    private AutomationTemplateMatch FindNormalized(Mat normalized, AutomationTemplate id, int sourceWidth, int sourceHeight)
+    {
         var definition = Definitions[id];
         var search = ClampRect(definition.SearchRegion, normalized.Width, normalized.Height);
         using var roi = new Mat(normalized, search);
@@ -180,8 +237,8 @@ public sealed class AutomationScreenMatcher : IDisposable
             search.Y + maxLocation.Y,
             template.Width,
             template.Height);
-        var scaleX = screenshot.Width / (double)ReferenceWidth;
-        var scaleY = screenshot.Height / (double)ReferenceHeight;
+        var scaleX = sourceWidth / (double)ReferenceWidth;
+        var scaleY = sourceHeight / (double)ReferenceHeight;
         var actualBounds = new Rectangle(
             (int)Math.Round(referenceBounds.X * scaleX),
             (int)Math.Round(referenceBounds.Y * scaleY),
@@ -190,24 +247,21 @@ public sealed class AutomationScreenMatcher : IDisposable
         return new AutomationTemplateMatch(id, actualBounds, maxValue);
     }
 
-    /// <summary>检查第一个材料槽是否出现了高饱和度材料图标。</summary>
-    public bool HasRegisteredMaterials(Bitmap screenshot)
+    private static Mat Normalize(Mat source)
     {
-        ValidateAspectRatio(screenshot);
-        using var source = DecodeBitmap(screenshot, ImreadModes.Color);
-        using var normalized = new Mat();
+        var normalized = new Mat();
         Cv2.Resize(source, normalized, new OpenCvSharp.Size(ReferenceWidth, ReferenceHeight),
             interpolation: InterpolationFlags.Area);
+        return normalized;
+    }
 
-        // 原图第一个材料槽 (544,545)-(628,657)，这里按 1/2 缩放。
-        var slot = new Rect(272, 272, 42, 57);
-        using var roi = new Mat(normalized, slot);
-        using var hsv = new Mat();
-        Cv2.CvtColor(roi, hsv, ColorConversionCodes.BGR2HSV);
-        using var mask = new Mat();
-        Cv2.InRange(hsv, new Scalar(0, 70, 110), new Scalar(179, 255, 255), mask);
-        var coloredRatio = Cv2.CountNonZero(mask) / (double)(mask.Width * mask.Height);
-        return coloredRatio >= 0.05;
+    private static Mat ToGrayscale(Mat source)
+    {
+        if (source.Channels() == 1)
+            return source.Clone();
+        var gray = new Mat();
+        Cv2.CvtColor(source, gray, ColorConversionCodes.BGR2GRAY);
+        return gray;
     }
 
     public static AutomationTemplate TargetTemplateForLevel(int targetLevel) => targetLevel switch
@@ -238,15 +292,18 @@ public sealed class AutomationScreenMatcher : IDisposable
     }
 
     private static void ValidateAspectRatio(Bitmap screenshot)
+        => ValidateAspectRatio(screenshot.Width, screenshot.Height);
+
+    private static void ValidateAspectRatio(int width, int height)
     {
-        if (screenshot.Width <= 0 || screenshot.Height <= 0)
-            throw new ArgumentException("截图尺寸无效", nameof(screenshot));
+        if (width <= 0 || height <= 0)
+            throw new ArgumentException("截图尺寸无效");
 
         var expected = ReferenceWidth / (double)ReferenceHeight;
-        var actual = screenshot.Width / (double)screenshot.Height;
+        var actual = width / (double)height;
         if (Math.Abs(actual / expected - 1) > 0.035)
             throw new InvalidOperationException(
-                $"游戏画面比例为 {screenshot.Width}×{screenshot.Height}，与模板的 16:9 比例不一致");
+                $"游戏画面比例为 {width}×{height}，与模板的 16:9 比例不一致");
     }
 
     private static Rect ClampRect(Rect rect, int width, int height)

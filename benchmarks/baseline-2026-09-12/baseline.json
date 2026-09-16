@@ -1,0 +1,63 @@
+{
+  "date": "2026-09-12",
+  "stage": "S0 基线（S1/S2 实施后复测值）",
+  "git": {
+    "head": "24cd6992c84860fb376f68964ec9069a13950b4b",
+    "branch": "main",
+    "modifiedFiles": 33,
+    "untrackedFiles": 46,
+    "note": "基线包含进入本计划之前的全部未提交改动；S0~S2 的改动叠加在其上。"
+  },
+  "machine": {
+    "cpu": "AMD Ryzen 7 5800X3D 8-Core Processor",
+    "cores": 16,
+    "totalPhysicalMemoryGB": 31.9,
+    "os": "Windows 10.0.26300 x64",
+    "dotnetSdk": "9.0.317",
+    "runtimeVersion": "9.0.x"
+  },
+  "models": {
+    "ch_PP-OCRv4_det_infer.onnx": "d2a7720d45a5",
+    "ch_PP-OCRv4_rec_infer.onnx": "48fc40f24f6d",
+    "ppocr_keys_v1.txt": "b22996db93ff"
+  },
+  "benchmark": {
+    "command": "dotnet run --project tools/OcrTest -c Release --no-build -- --benchmark --warmup 2 --runs 30 --json benchmarks/baseline-2026-09-12/benchmark.json",
+    "warmup": 2,
+    "runs": 30,
+    "configuration": "Release",
+    "samples": 11,
+    "output": ["benchmark.json", "benchmark-console.txt"]
+  },
+  "regressions": {
+    "default": "7/7 固定预期通过",
+    "--synthetic": "通过（含轻量评分与完整匹配逐项等价）",
+    "--demand-data": "通过：23 套装 / 21 有数据 / 171 子类 / 650 配装 / 102 英雄（updatedAt 2026-09-06）",
+    "--ocr-conversion": "通过",
+    "--gear-scan": "通过",
+    "--process-timeout": "通过",
+    "--config-smoke": "通过",
+    "--lifetime-smoke": "通过",
+    "--notify-smoke": "通过"
+  },
+  "sampleCoverage": {
+    "fixedFixtures": [
+      { "file": "OcrConversion/converted.png", "dimension": "已转换+隐藏次数，90级+15" },
+      { "file": "OcrConversion/converted-hidden-roll.png", "dimension": "已转换隐藏次数还原" },
+      { "file": "OcrConversion/before-reforge.png", "dimension": "85级+15 转换页" },
+      { "file": "OcrConversion/unconverted.png", "dimension": "未转换，转换页" },
+      { "file": "OcrLevels/level-80.png", "dimension": "80级不可重铸" },
+      { "file": "OcrLevels/level-90-red-badge.png", "dimension": "90级红色徽章" },
+      { "file": "OcrLevels/level-90-locked.png", "dimension": "90级锁遮挡" }
+    ],
+    "noExpected": [
+      "OcrConversion/backpack-locked.png / backpack-unlocked.png / backpack-unlocked-ring.png / enhance-locked.png（按钮检测样本，无逐字段预期）",
+      "src/TiezhuToolbox/bin/Debug/net9.0-windows/screenshots/ 下 100 张历史 ADB 截图（数量上限 100；无逐字段预期文件，仅作诊断样本）"
+    ],
+    "missing": [
+      "85/88 级固定截图无 .expected.json（仅 80/90 有）；+12 档位无固定样本",
+      "稀有/良好/普通品质样本缺失；1920×1080 之外的其他分辨率无转换页样本",
+      "英雄装备（紫色）+12 新增第四词条样本缺失"
+    ]
+  }
+}

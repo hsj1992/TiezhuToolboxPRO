@@ -7,7 +7,7 @@ partial class MainForm
     private Panel topPanel;
     private Panel topBorder;
     private AntdUI.Select comboDevices;
-    private AntdUI.Input txtAddress;
+    private AntdUI.Select txtAddress;
     private AntdUI.Button btnConnect;
     private AntdUI.Button btnRefresh;
     private AntdUI.Button btnOpenFolder;
@@ -24,7 +24,7 @@ partial class MainForm
     private Label lblScoreHelp;
     private Label lblMainStat;
     private Label lblSubStatsTitle;
-    private ListBox listSubStats;
+    private TextBox listSubStats;
     private Label lblSet;
     private FlowLayoutPanel advicePanel;
     private Label lblAdviceBadge;
@@ -73,6 +73,8 @@ partial class MainForm
         if (disposing)
         {
             pictureBox?.Image?.Dispose();
+            DisposeRecommendationAvatars();
+            DisposeSetIcons();
             _ocrEngine?.Dispose();
             _applicationIcon?.Dispose();
         }
@@ -86,7 +88,7 @@ partial class MainForm
         this.topPanel = new Panel();
         this.topBorder = new Panel();
         this.comboDevices = new AntdUI.Select();
-        this.txtAddress = new AntdUI.Input();
+        this.txtAddress = new AntdUI.Select();
         this.btnConnect = new AntdUI.Button();
         this.btnRefresh = new AntdUI.Button();
         this.btnOpenFolder = new AntdUI.Button();
@@ -103,7 +105,7 @@ partial class MainForm
         this.lblScoreHelp = new Label();
         this.lblMainStat = new Label();
         this.lblSubStatsTitle = new Label();
-        this.listSubStats = new ListBox();
+        this.listSubStats = new TextBox();
         this.lblSet = new Label();
         this.advicePanel = new FlowLayoutPanel();
         this.lblAdviceBadge = new Label();
@@ -199,6 +201,7 @@ partial class MainForm
         this.txtAddress.Location = new Point(368, 15);
         this.txtAddress.Name = "txtAddress";
         this.txtAddress.Radius = 6;
+        this.txtAddress.List = false;
         this.txtAddress.Size = new Size(148, 34);
         this.txtAddress.TabIndex = 1;
         this.txtAddress.Text = "127.0.0.1:16384";
@@ -431,13 +434,12 @@ partial class MainForm
         this.listSubStats.Dock = DockStyle.Fill;
         this.listSubStats.Font = new Font("Microsoft YaHei UI", 10.5F);
         this.listSubStats.ForeColor = Color.FromArgb(32, 33, 36);
-        this.listSubStats.FormattingEnabled = true;
-        this.listSubStats.IntegralHeight = false;
-        this.listSubStats.ItemHeight = 26;
+        this.listSubStats.Multiline = true;
+        this.listSubStats.ReadOnly = true;
+        this.listSubStats.ScrollBars = ScrollBars.None;
         this.listSubStats.Location = new Point(0, 207);
         this.listSubStats.Margin = new Padding(0);
         this.listSubStats.Name = "listSubStats";
-        this.listSubStats.SelectionMode = SelectionMode.None;
         this.listSubStats.Size = new Size(318, 242);
         this.listSubStats.TabIndex = 5;
         //

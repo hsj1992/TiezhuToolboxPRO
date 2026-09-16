@@ -83,7 +83,7 @@ public sealed class GearScanCapture : IAsyncDisposable
         throw new TimeoutException("等待 Packet Monitor 启动超时");
     }
 
-    public async Task<IReadOnlyList<string>> StopAndExtractAsync(CancellationToken cancellationToken)
+    public async Task StopAndConvertAsync(CancellationToken cancellationToken)
     {
         if (_helperProcess == null)
             throw new InvalidOperationException("扫描尚未开始");
@@ -95,6 +95,7 @@ public sealed class GearScanCapture : IAsyncDisposable
 
         var exitTask = _helperProcess.WaitForExitAsync(cancellationToken);
         var completed = await Task.WhenAny(exitTask, Task.Delay(TimeSpan.FromSeconds(30), cancellationToken));
+        cancellationToken.ThrowIfCancellationRequested();
         if (completed != exitTask)
             throw new TimeoutException("停止 Packet Monitor 超时；它会在本程序退出后自动停止");
         await exitTask;
@@ -105,7 +106,6 @@ public sealed class GearScanCapture : IAsyncDisposable
             throw new InvalidOperationException("Packet Monitor 未生成完整抓包文件");
 
         await ConvertToPcapngAsync(cancellationToken);
-        return await Task.Run(() => PcapngPayloadExtractor.ExtractHexStreams(_pcapngPath), cancellationToken);
     }
 
     /// <summary>主窗体退出时同步写入停止信号；提权辅助进程也会监控主进程 PID 作为兜底。</summary>
@@ -129,8 +129,6 @@ public sealed class GearScanCapture : IAsyncDisposable
         {
             Directory.CreateDirectory(_sessionDirectory);
             File.WriteAllText(_abortPath, string.Empty);
-            if (_helperProcess is null or { HasExited: true })
-                Cleanup(keepDiagnostics: false);
         }
         catch
         {
@@ -157,39 +155,21 @@ public sealed class GearScanCapture : IAsyncDisposable
         if (_helperProcess is { HasExited: false })
         {
             await SignalStopAsync();
-            try
-            {
-                await _helperProcess.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(10));
-            }
-            catch
-            {
-                // 提权辅助进程还会监控主进程 PID；主程序退出后会自行停止 pktmon。
-            }
+            // 未停止时保留句柄与诊断目录，允许关闭流程重试，不能提前删掉停止信号。
+            await _helperProcess.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(10));
         }
         _helperProcess?.Dispose();
+        _helperProcess = null;
     }
 
     private async Task ConvertToPcapngAsync(CancellationToken cancellationToken)
     {
-        var startInfo = new ProcessStartInfo
-        {
-            FileName = Path.Combine(Environment.SystemDirectory, "pktmon.exe"),
-            Arguments = $"etl2pcap \"{_etlPath}\" --out \"{_pcapngPath}\"",
-            UseShellExecute = false,
-            CreateNoWindow = true,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-            StandardOutputEncoding = Encoding.UTF8,
-            StandardErrorEncoding = Encoding.UTF8,
-        };
-        using var process = Process.Start(startInfo)
-            ?? throw new InvalidOperationException("无法启动 pktmon ETL 转换");
-        var outputTask = process.StandardOutput.ReadToEndAsync(cancellationToken);
-        var errorTask = process.StandardError.ReadToEndAsync(cancellationToken);
-        await process.WaitForExitAsync(cancellationToken);
-        var output = await outputTask;
-        var error = await errorTask;
-        if (process.ExitCode != 0 || !File.Exists(_pcapngPath))
+        var (stdout, stderr) = await ProcessRunner.CaptureAsync(
+            Path.Combine(Environment.SystemDirectory, "pktmon.exe"),
+            ["etl2pcap", _etlPath, "--out", _pcapngPath], 60_000, cancellationToken, requireSuccess: true);
+        var output = Encoding.UTF8.GetString(stdout);
+        var error = Encoding.UTF8.GetString(stderr);
+        if (!File.Exists(_pcapngPath) || new FileInfo(_pcapngPath).Length == 0)
             throw new InvalidOperationException($"抓包格式转换失败：{(string.IsNullOrWhiteSpace(error) ? output : error).Trim()}");
     }
 

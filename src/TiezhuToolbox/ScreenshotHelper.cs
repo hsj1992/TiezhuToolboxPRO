@@ -10,7 +10,13 @@ public static class ScreenshotHelper
     /// <summary>最多保留的原始截图数量；对应的调试图会随原图一起清理。</summary>
     private const int MaxSavedScreenshotCount = 100;
 
+    /// <summary>清理节流：保存满一批（或距上次清理超过间隔）才枚举目录，避免连续识别时每帧扫描磁盘。</summary>
+    private const int PruneBatchSize = 10;
+    private static readonly TimeSpan PruneInterval = TimeSpan.FromSeconds(15);
+
     private static readonly object RetentionLock = new();
+    private static DateTime _lastPruneUtc = DateTime.MinValue;
+    private static int _savesSincePrune;
 
     /// <summary>
     /// 获取截图保存目录。
@@ -24,33 +30,60 @@ public static class ScreenshotHelper
         return Path.Combine(exeDir, "screenshots");
     }
 
+    /// <summary>按当前时间生成截图目标路径；baseName 由调用方保证唯一（推荐含帧序号）。</summary>
+    public static string ComposeScreenshotPath(string baseName)
+    {
+        var dir = GetScreenshotDirectory();
+        var fileName = $"{baseName}_{DateTime.Now:yyyyMMdd_HHmmss}.png";
+        var fileNameSafe = string.Join("_", fileName.Split(Path.GetInvalidFileNameChars()));
+        return Path.Combine(dir, fileNameSafe);
+    }
+
     /// <summary>
     /// 保存位图到 screenshots 目录，文件名包含时间戳。
     /// </summary>
     public static string SaveBitmap(Bitmap bitmap, string baseName)
     {
-        var dir = GetScreenshotDirectory();
-        Directory.CreateDirectory(dir);
-
-        var fileName = $"{baseName}_{DateTime.Now:yyyyMMdd_HHmmss}.png";
-        var fileNameSafe = string.Join("_", fileName.Split(Path.GetInvalidFileNameChars()));
-        var path = Path.Combine(dir, fileNameSafe);
-
-        bitmap.Save(path, ImageFormat.Png);
-        PruneOldScreenshots(dir, path, MaxSavedScreenshotCount);
+        var path = ComposeScreenshotPath(baseName);
+        bitmap.Save(path, System.Drawing.Imaging.ImageFormat.Png);
+        PruneOldScreenshots(GetScreenshotDirectory(), path, MaxSavedScreenshotCount, force: false);
         return path;
     }
 
+    /// <summary>直接写入已编码的 PNG 字节，不再把位图重新压缩一遍。</summary>
+    public static string SavePngBytes(byte[] pngBytes, string path)
+    {
+        var directory = Path.GetDirectoryName(path);
+        if (!string.IsNullOrEmpty(directory))
+            Directory.CreateDirectory(directory);
+        File.WriteAllBytes(path, pngBytes);
+        PruneOldScreenshots(GetScreenshotDirectory(), path, MaxSavedScreenshotCount, force: false);
+        return path;
+    }
+
+    /// <summary>诊断图（调试图/等级裁剪图）写入后调用，与原始截图共用数量治理。</summary>
+    internal static void NotifyDiagnosticSaved(string path)
+        => PruneOldScreenshots(GetScreenshotDirectory(), path, MaxSavedScreenshotCount, force: false);
+
     /// <summary>
     /// 只按原始截图计数，删除超出上限的最旧截图，并同步删除 OCR 生成的调试图和等级裁剪图。
-    /// 清理失败不能影响本次截图及后续识别。
+    /// 清理失败不能影响本次截图及后续识别；调用频率按批/间隔节流。
     /// </summary>
-    private static void PruneOldScreenshots(string directory, string currentPath, int maxCount)
+    private static void PruneOldScreenshots(string directory, string currentPath, int maxCount, bool force)
     {
         try
         {
             lock (RetentionLock)
             {
+                var now = DateTime.UtcNow;
+                if (!force && now - _lastPruneUtc < PruneInterval
+                    && Interlocked.Increment(ref _savesSincePrune) < PruneBatchSize)
+                {
+                    return;
+                }
+                _lastPruneUtc = now;
+                _savesSincePrune = 0;
+
                 var currentFullPath = Path.GetFullPath(currentPath);
                 var oldScreenshots = Directory
                     .EnumerateFiles(directory, "*.png", SearchOption.TopDirectoryOnly)

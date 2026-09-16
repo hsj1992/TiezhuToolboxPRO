@@ -1,4 +1,4 @@
-using System.Diagnostics;
+using System.Globalization;
 using System.Text;
 
 namespace TiezhuToolbox;
@@ -88,10 +88,16 @@ public static class AdbHelper
     public static List<AdbDeviceInfo> GetDevices()
     {
         var adb = FindAdbPath() ?? throw new FileNotFoundException("未找到 adb.exe");
-        var output = RunAdb(adb, "devices -l", timeoutMs: 10_000);
+        var output = RunAdb(adb, ["devices", "-l"], timeoutMs: 10_000);
+        var lines = output.Split('\n', StringSplitOptions.RemoveEmptyEntries);
+        // ADB 服务连接失败时返回的是错误文本，不能把其中的单词当成设备序列号和状态。
+        if (!lines.Any(line => line.Trim().StartsWith("List of devices attached", StringComparison.Ordinal)))
+            throw new InvalidOperationException(string.IsNullOrWhiteSpace(output)
+                ? "ADB 未返回设备列表"
+                : output.Trim());
 
         var devices = new List<AdbDeviceInfo>();
-        foreach (var rawLine in output.Split('\n', StringSplitOptions.RemoveEmptyEntries))
+        foreach (var rawLine in lines)
         {
             var line = rawLine.Trim();
             if (line.Length == 0 || line.StartsWith("List of devices", StringComparison.OrdinalIgnoreCase))
@@ -117,18 +123,21 @@ public static class AdbHelper
     /// </summary>
     public static string Connect(string address)
     {
+        EnsureValidConnectAddress(address);
         var adb = FindAdbPath() ?? throw new FileNotFoundException("未找到 adb.exe");
-        return RunAdb(adb, $"connect {address}", timeoutMs: 10_000).Trim();
+        return RunAdb(adb, ["connect", address], timeoutMs: 10_000).Trim();
     }
 
     /// <summary>
-    /// 通过 adb exec-out screencap 截取设备屏幕，返回 PNG 位图。
+    /// 通过 adb exec-out screencap 截取设备屏幕，返回原始 PNG 字节。
     /// 使用 exec-out 而非 shell，避免 adb 在 Windows 下的 CRLF 转换破坏 PNG 二进制。
+    /// 内存直通路径应使用本入口，一次解码后复用；ScreenshotPng 仅作旧接口适配层保留。
     /// </summary>
-    public static Bitmap ScreenshotPng(string serial)
+    public static byte[] CapturePngBytes(string serial)
     {
+        EnsureValidSerial(serial);
         var adb = FindAdbPath() ?? throw new FileNotFoundException("未找到 adb.exe");
-        var pngBytes = RunAdbBinary(adb, $"-s {serial} exec-out screencap -p", timeoutMs: 20_000);
+        var pngBytes = RunAdbBinary(adb, ["-s", serial, "exec-out", "screencap", "-p"], timeoutMs: 20_000);
 
         if (pngBytes.Length == 0)
             throw new InvalidOperationException("adb 未返回任何截图数据，请确认设备连接正常。");
@@ -140,6 +149,16 @@ public static class AdbHelper
             throw new InvalidOperationException($"adb 截图失败：{(text.Length > 0 ? text : "返回数据不是 PNG 图像")}");
         }
 
+        return pngBytes;
+    }
+
+    /// <summary>
+    /// 通过 adb exec-out screencap 截取设备屏幕，返回 PNG 位图。
+    /// 使用 exec-out 而非 shell，避免 adb 在 Windows 下的 CRLF 转换破坏 PNG 二进制。
+    /// </summary>
+    public static Bitmap ScreenshotPng(string serial)
+    {
+        var pngBytes = CapturePngBytes(serial);
         return new Bitmap(new MemoryStream(pngBytes));
     }
 
@@ -148,13 +167,14 @@ public static class AdbHelper
     /// </summary>
     public static void Tap(string serial, int x, int y)
     {
-        if (string.IsNullOrWhiteSpace(serial))
-            throw new ArgumentException("ADB 设备序列号不能为空", nameof(serial));
         if (x < 0 || y < 0)
             throw new ArgumentOutOfRangeException(nameof(x), "点击坐标不能为负数");
 
+        EnsureValidSerial(serial);
         var adb = FindAdbPath() ?? throw new FileNotFoundException("未找到 adb.exe");
-        var output = RunAdb(adb, $"-s {serial} shell input tap {x} {y}", timeoutMs: 10_000).Trim();
+        var output = RunAdb(adb, ["-s", serial, "shell", "input", "tap",
+            x.ToString(CultureInfo.InvariantCulture), y.ToString(CultureInfo.InvariantCulture)],
+            timeoutMs: 10_000).Trim();
         if (output.Contains("error", StringComparison.OrdinalIgnoreCase)
             || output.Contains("failed", StringComparison.OrdinalIgnoreCase)
             || output.Contains("not found", StringComparison.OrdinalIgnoreCase))
@@ -166,11 +186,10 @@ public static class AdbHelper
     /// <summary>向安卓设备发送返回键。</summary>
     public static void PressBack(string serial)
     {
-        if (string.IsNullOrWhiteSpace(serial))
-            throw new ArgumentException("ADB 设备序列号不能为空", nameof(serial));
+        EnsureValidSerial(serial);
 
         var adb = FindAdbPath() ?? throw new FileNotFoundException("未找到 adb.exe");
-        var output = RunAdb(adb, $"-s {serial} shell input keyevent 4", timeoutMs: 10_000).Trim();
+        var output = RunAdb(adb, ["-s", serial, "shell", "input", "keyevent", "4"], timeoutMs: 10_000).Trim();
         if (output.Contains("error", StringComparison.OrdinalIgnoreCase)
             || output.Contains("failed", StringComparison.OrdinalIgnoreCase)
             || output.Contains("not found", StringComparison.OrdinalIgnoreCase))
@@ -179,61 +198,75 @@ public static class AdbHelper
         }
     }
 
-    private static ProcessStartInfo CreateStartInfo(string adb, string arguments) => new()
+    /// <summary>校验 adb connect 地址，支持 host:port 与 [IPv6]:port，非法时抛出 ArgumentException。</summary>
+    public static void EnsureValidConnectAddress(string? address)
     {
-        FileName = adb,
-        Arguments = arguments,
-        CreateNoWindow = true,
-        UseShellExecute = false,
-        RedirectStandardOutput = true,
-        RedirectStandardError = true,
-        StandardOutputEncoding = Encoding.UTF8,
-        StandardErrorEncoding = Encoding.UTF8
-    };
+        if (string.IsNullOrWhiteSpace(address))
+            throw new ArgumentException("ADB 地址不能为空", nameof(address));
+
+        var value = address.Trim();
+        if (value.StartsWith('-') || value.Any(char.IsWhiteSpace))
+            throw new ArgumentException(
+                $"ADB 地址格式无效：{address}（应为 127.0.0.1:16384 或 [::1]:16384）", nameof(address));
+
+        string port;
+        if (value.StartsWith('['))
+        {
+            // IPv6 只接受 [::1]:5555 的方括号写法。
+            var closing = value.IndexOf(']');
+            if (closing < 0 || closing == value.Length - 1 || value[closing + 1] != ':')
+                throw new ArgumentException(
+                    $"ADB 地址格式无效：{address}（IPv6 应写成 [::1]:16384）", nameof(address));
+            port = value[(closing + 2)..];
+        }
+        else
+        {
+            var separator = value.LastIndexOf(':');
+            // IPv6 不带方括号时冒号有歧义，要求一律用 [::1]:16384 写法。
+            if (separator <= 0 || value[..separator].Contains(':'))
+                throw new ArgumentException(
+                    $"ADB 地址格式无效：{address}（应为 127.0.0.1:16384 或 [::1]:16384）", nameof(address));
+            port = value[(separator + 1)..];
+        }
+
+        if (!int.TryParse(port, CultureInfo.InvariantCulture, out var portNumber) || portNumber is < 1 or > 65535)
+            throw new ArgumentException($"ADB 地址端口无效：{address}", nameof(address));
+    }
+
+    /// <summary>校验设备序列号（adb -s 参数），防止空白串或以 - 开头的串被 adb 解析成选项。</summary>
+    public static void EnsureValidSerial(string? serial)
+    {
+        if (string.IsNullOrWhiteSpace(serial))
+            throw new ArgumentException("ADB 设备序列号不能为空", nameof(serial));
+        if (serial.StartsWith('-') || serial.Any(char.IsWhiteSpace))
+            throw new ArgumentException($"ADB 设备序列号格式无效：{serial}", nameof(serial));
+    }
 
     /// <summary>
     /// 运行 adb 并以文本形式返回 stdout（stderr 非空时合并）。
+    /// 进程等待与超时统一交给 ProcessRunner：读取全程异步，超时杀死整个进程树。
     /// </summary>
-    private static string RunAdb(string adb, string arguments, int timeoutMs)
+    private static string RunAdb(string adb, string[] arguments, int timeoutMs)
     {
-        using var process = Process.Start(CreateStartInfo(adb, arguments))
-            ?? throw new InvalidOperationException($"无法启动 adb：{adb}");
-
-        var stdout = process.StandardOutput.ReadToEnd();
-        var stderr = process.StandardError.ReadToEnd();
-
-        if (!process.WaitForExit(timeoutMs))
-        {
-            process.Kill(entireProcessTree: true);
-            throw new TimeoutException($"adb {arguments} 执行超时");
-        }
-
+        var (stdoutBytes, stderrBytes) = ProcessRunner.Capture(adb, arguments, timeoutMs);
+        var stdout = Encoding.UTF8.GetString(stdoutBytes);
+        var stderr = Encoding.UTF8.GetString(stderrBytes);
         return string.IsNullOrEmpty(stdout) ? stderr : stdout;
     }
 
     /// <summary>
     /// 运行 adb 并以二进制形式返回 stdout（用于截图等二进制输出）。
     /// </summary>
-    private static byte[] RunAdbBinary(string adb, string arguments, int timeoutMs)
+    private static byte[] RunAdbBinary(string adb, string[] arguments, int timeoutMs)
     {
-        using var process = Process.Start(CreateStartInfo(adb, arguments))
-            ?? throw new InvalidOperationException($"无法启动 adb：{adb}");
-
-        using var ms = new MemoryStream();
-        var stderrTask = process.StandardError.ReadToEndAsync();
-        var copyTask = Task.Run(() => process.StandardOutput.BaseStream.CopyTo(ms));
-
-        if (!process.WaitForExit(timeoutMs))
+        var (stdoutBytes, stderrBytes) = ProcessRunner.Capture(adb, arguments, timeoutMs);
+        if (stdoutBytes.Length == 0)
         {
-            process.Kill(entireProcessTree: true);
-            throw new TimeoutException($"adb {arguments} 执行超时");
+            var stderr = Encoding.UTF8.GetString(stderrBytes);
+            if (!string.IsNullOrWhiteSpace(stderr))
+                throw new InvalidOperationException($"adb 执行失败：{stderr.Trim()}");
         }
 
-        copyTask.GetAwaiter().GetResult();
-        var stderr = stderrTask.GetAwaiter().GetResult();
-        if (ms.Length == 0 && !string.IsNullOrWhiteSpace(stderr))
-            throw new InvalidOperationException($"adb 执行失败：{stderr.Trim()}");
-
-        return ms.ToArray();
+        return stdoutBytes;
     }
 }

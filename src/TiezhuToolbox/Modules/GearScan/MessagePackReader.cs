@@ -3,7 +3,7 @@ using System.Text;
 
 namespace TiezhuToolbox.Modules.GearScan;
 
-public sealed class MessagePackReader(ReadOnlyMemory<byte> source)
+public sealed class MessagePackReader(ReadOnlyMemory<byte> source, CancellationToken cancellationToken = default)
 {
     private const int MaximumDepth = 64;
     private const int MaximumNodes = 2_000_000;
@@ -21,6 +21,7 @@ public sealed class MessagePackReader(ReadOnlyMemory<byte> source)
 
     private object? ReadValue(int depth)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         if (depth > MaximumDepth)
             throw new InvalidDataException("MessagePack 嵌套层级过深。");
         if (++_nodeCount > MaximumNodes)

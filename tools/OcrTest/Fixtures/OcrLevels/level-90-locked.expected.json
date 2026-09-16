@@ -1,0 +1,15 @@
+{
+  "Level": 90,
+  "EnhanceLevel": 15,
+  "Quality": "传说戒指",
+  "MainStatName": "效果抗性",
+  "MainStatValue": "65%",
+  "SetName": "命中套装",
+  "Score": 68.19,
+  "SubStats": [
+    { "Name": "速度", "Value": "17", "RollCount": 3 },
+    { "Name": "暴击率", "Value": "5%", "RollCount": 0 },
+    { "Name": "生命值", "Value": "18%", "RollCount": 1 },
+    { "Name": "攻击力", "Value": "98", "RollCount": 1 }
+  ]
+}

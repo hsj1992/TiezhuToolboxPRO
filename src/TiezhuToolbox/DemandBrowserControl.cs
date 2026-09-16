@@ -141,27 +141,66 @@ internal sealed class DemandBrowserControl : UserControl
         _addProfileButton.Enabled = _setList.SelectedItem is DemandSet;
     }
 
+    private static readonly Dictionary<string, Image> _cachedSetIcons = new(StringComparer.OrdinalIgnoreCase);
+
     private void DrawSetItem(object? sender, DrawItemEventArgs e)
     {
         if (e.Index < 0 || e.Index >= _setList.Items.Count)
             return;
         var set = (DemandSet)_setList.Items[e.Index]!;
-        e.DrawBackground();
+
+        e.Graphics.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+        e.Graphics.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.HighQualityBicubic;
+        e.Graphics.PixelOffsetMode = System.Drawing.Drawing2D.PixelOffsetMode.HighQuality;
+        e.Graphics.TextRenderingHint = System.Drawing.Text.TextRenderingHint.ClearTypeGridFit;
+
         var selected = (e.State & DrawItemState.Selected) != 0;
         var foreground = selected ? Color.White : Color.FromArgb(32, 33, 36);
-        var secondary = selected ? Color.FromArgb(225, 235, 255) : Color.FromArgb(95, 99, 104);
-        var iconPath = DemandDatabase.GetSetIconPath(set.Code);
-        if (iconPath != null)
+        var secondary = selected ? Color.FromArgb(211, 229, 255) : Color.FromArgb(100, 105, 115);
+
+        using (var bgBrush = new SolidBrush(Color.White))
         {
-            using var image = LoadImageNoLock(iconPath);
-            if (image != null)
-                e.Graphics.DrawImage(image, e.Bounds.Left + 5, e.Bounds.Top + 8, 32, 32);
+            e.Graphics.FillRectangle(bgBrush, e.Bounds);
+            if (selected)
+            {
+                var highlight = Rectangle.Inflate(e.Bounds, -ScalePixel(4), -ScalePixel(3));
+                using var highlightPath = CreateRoundedRectanglePath(highlight, ScalePixel(9));
+                using var highlightBrush = new SolidBrush(Color.FromArgb(22, 119, 255));
+                e.Graphics.FillPath(highlightBrush, highlightPath);
+            }
         }
 
+        if (!selected)
+        {
+            using var linePen = new Pen(Color.FromArgb(242, 244, 246));
+            e.Graphics.DrawLine(linePen, e.Bounds.Left, e.Bounds.Bottom - 1, e.Bounds.Right, e.Bounds.Bottom - 1);
+        }
+
+        if (!_cachedSetIcons.TryGetValue(set.Code, out var icon))
+        {
+            var iconPath = DemandDatabase.GetSetIconPath(set.Code);
+            if (iconPath != null)
+            {
+                icon = LoadImageNoLock(iconPath);
+                if (icon != null)
+                    _cachedSetIcons[set.Code] = icon;
+            }
+        }
+
+        var iconSize = ScalePixel(32);
+        var iconLeft = e.Bounds.Left + ScalePixel(8);
+        var iconTop = e.Bounds.Top + (e.Bounds.Height - iconSize) / 2;
+        if (icon != null)
+        {
+            e.Graphics.DrawImage(icon, new Rectangle(iconLeft, iconTop, iconSize, iconSize));
+        }
+
+        var textLeft = iconLeft + iconSize + ScalePixel(9);
         using var foregroundBrush = new SolidBrush(foreground);
         using var secondaryBrush = new SolidBrush(secondary);
         using var bold = new Font(e.Font ?? Font, FontStyle.Bold);
-        e.Graphics.DrawString(set.Name, bold, foregroundBrush, e.Bounds.Left + 46, e.Bounds.Top + 6);
+        e.Graphics.DrawString(set.Name, bold, foregroundBrush, textLeft, e.Bounds.Top + ScalePixel(6));
+
         var customProfiles = CustomDemandProfileStore.Instance.GetProfiles(set.Code);
         var enabledCount = set.Profiles.Count(profile =>
             _isProfileEnabled(SetProfileMatcher.CreateProfileKey(set.Code, profile.Id)));
@@ -174,8 +213,19 @@ internal sealed class DemandBrowserControl : UserControl
                 : $"{enabledCount}/{totalCount} 个参与匹配";
         e.Graphics.DrawString(
             profileSummary,
-            e.Font ?? Font, secondaryBrush, e.Bounds.Left + 46, e.Bounds.Top + 27);
-        e.DrawFocusRectangle();
+            e.Font ?? Font, secondaryBrush, textLeft, e.Bounds.Top + ScalePixel(27));
+    }
+
+    private static System.Drawing.Drawing2D.GraphicsPath CreateRoundedRectanglePath(Rectangle bounds, int radius)
+    {
+        var path = new System.Drawing.Drawing2D.GraphicsPath();
+        var diameter = Math.Min(Math.Min(bounds.Width, bounds.Height), Math.Max(2, radius * 2));
+        path.AddArc(bounds.Left, bounds.Top, diameter, diameter, 180, 90);
+        path.AddArc(bounds.Right - diameter, bounds.Top, diameter, diameter, 270, 90);
+        path.AddArc(bounds.Right - diameter, bounds.Bottom - diameter, diameter, diameter, 0, 90);
+        path.AddArc(bounds.Left, bounds.Bottom - diameter, diameter, diameter, 90, 90);
+        path.CloseFigure();
+        return path;
     }
 
     private void ShowSelectedSet()
