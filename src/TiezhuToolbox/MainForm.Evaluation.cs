@@ -1,4 +1,4 @@
-using System.Text.Json;
+using System.Collections.Frozen;
 using TiezhuToolbox.Modules.Ocr;
 using TiezhuToolbox.Modules.Recommend;
 
@@ -179,7 +179,7 @@ public partial class MainForm
         }
         else
         {
-            var evaluated = showConversion ? simulation.EffectiveInfo : original;
+            var evaluated = EquipmentEvaluationService.SelectEvaluatedInfo(info, simulation, advice);
             var route = showConversion ? conversionLabel : originalLabel;
             _originalRouteTitle.Text = $"{route}\r\n装备分数 {evaluated.Score:0.##}";
             _demandRouteDescription.Text = $"蓝色百分比：{route}的子类匹配度（装备分数 {evaluated.Score:0.##}）";
@@ -199,7 +199,7 @@ public partial class MainForm
             }
             else
             {
-                var evaluated = showConversion ? simulation.EffectiveInfo : original;
+                var evaluated = EquipmentEvaluationService.SelectEvaluatedInfo(info, simulation, advice);
                 var baili = BailiScoreCalculator.Evaluate(evaluated);
                 var dimensions = string.Join(" · ", baili.Dimensions.Select(d => $"{d.Dimension} {d.Score:0.##}"));
                 _bailiScoreDescription.Text = $"{BailiScoreCalculator.VersionLabel}：{baili.Score:0.##}分（{(showConversion ? conversionLabel : originalLabel)}）"
@@ -228,28 +228,32 @@ public partial class MainForm
             control.Dispose();
     }
 
+    internal EvaluationOptions CaptureEvaluationOptions()
+        => new(
+            (double)numLeftThreshold.Value,
+            (double)numRightThreshold.Value,
+            (double)numLevel88Threshold.Value,
+            (double)_numHeroMatchThreshold.Value,
+            _chkHeroicOnlyGambleSpeed.Checked,
+            _chkSpeedSetRequiresSpeed.Checked,
+            _chkCriticalNecklaceMainStatRule.Checked,
+            _chkSimulateConversionStone.Checked,
+            (int)_numConversionStonePercent.Value,
+            _chkConversionPreferProfileScore.Checked,
+            _disabledDemandProfiles.ToFrozenSet(StringComparer.Ordinal),
+            DemandDatabase.Instance.UpdatedAt,
+            CustomDemandProfileStore.Instance.DataVersion);
+
     // 界面分数、用途和建议共享同一次模拟；阈值变化不会重新枚举转换候选。
     // 缓存键覆盖装备内容、转换开关/比例、停用子类，以及内置与手动需求数据版本；
     // 数据或开关任何一项变化都会使缓存失效，不会把旧建议当成新结果。
     private ConversionSimulation GetConversionSimulation(EquipmentInfo info)
     {
-        var key = JsonSerializer.Serialize(new
-        {
-            info.Level, info.EnhanceLevel, info.Quality, info.MainStatName,
-            info.MainStatValue, info.SetName, info.Score, info.SubStats,
-            Enabled = _chkSimulateConversionStone.Checked,
-            Percent = (int)_numConversionStonePercent.Value,
-            PreferProfile = _chkConversionPreferProfileScore.Checked,
-            NecklaceMainStatRule = _chkCriticalNecklaceMainStatRule.Checked,
-            DisabledProfiles = _disabledDemandProfiles.OrderBy(value => value, StringComparer.Ordinal).ToArray(),
-            DemandDataVersion = Modules.Recommend.DemandDatabase.Instance.UpdatedAt,
-            CustomProfileVersion = Modules.Recommend.CustomDemandProfileStore.Instance.DataVersion,
-        });
+        var options = CaptureEvaluationOptions();
+        var key = EquipmentEvaluationService.CreateCacheKey(info, options);
         if (_conversionCache == null || _conversionCacheKey != key)
         {
-            _conversionCache = ConversionStoneSimulator.Evaluate(info,
-                _chkSimulateConversionStone.Checked, _chkConversionPreferProfileScore.Checked, _disabledDemandProfiles,
-                (int)_numConversionStonePercent.Value, _chkCriticalNecklaceMainStatRule.Checked);
+            _conversionCache = EquipmentEvaluationService.SimulateConversion(info, options);
             _conversionCacheKey = key;
         }
         return _conversionCache;

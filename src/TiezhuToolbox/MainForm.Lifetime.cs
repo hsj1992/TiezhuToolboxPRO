@@ -48,6 +48,7 @@ public partial class MainForm
         _autoEnhanceCancellation?.Cancel();
         _starForgeCancellation?.Cancel();
         RequestGearScanShutdown();
+        RequestGearAnalysisShutdown();
         try
         {
             UpdateStatus("正在停止任务并释放资源…");

@@ -910,16 +910,8 @@ public partial class MainForm : Form
     }
 
     private Modules.Recommend.EnhanceAdviceResult EvaluateAdvice(Modules.Ocr.EquipmentInfo info)
-        => Modules.Recommend.EnhancementAdvisor.Analyze(
-            info, (double)numLeftThreshold.Value, (double)numRightThreshold.Value,
-            (double)numLevel88Threshold.Value, (double)_numHeroMatchThreshold.Value,
-            _chkHeroicOnlyGambleSpeed.Checked,
-            _chkSpeedSetRequiresSpeed.Checked,
-            _chkCriticalNecklaceMainStatRule.Checked,
-            _disabledDemandProfiles,
-            _chkSimulateConversionStone.Checked,
-            _chkConversionPreferProfileScore.Checked,
-            GetConversionSimulation(info), (int)_numConversionStonePercent.Value);
+        => Modules.Recommend.EquipmentEvaluationService.AnalyzeAdvice(
+            info, CaptureEvaluationOptions(), GetConversionSimulation(info));
 
     /// <summary>按当前阈值计算并展示强化建议（识别完成或阈值变更时调用）。</summary>
     private Modules.Recommend.EnhanceAdviceResult UpdateAdvice()

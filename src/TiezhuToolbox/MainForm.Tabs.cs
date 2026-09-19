@@ -52,6 +52,7 @@ public partial class MainForm
         };
         _equipmentTab = new AntdUI.TabPage { Text = "装备强化", BackColor = Color.White };
         _gearScanTab = new AntdUI.TabPage { Text = "装备扫描", BackColor = Color.FromArgb(245, 246, 248) };
+        _gearAnalysisTab = new AntdUI.TabPage { Text = "装备分析", BackColor = Color.FromArgb(245, 246, 248) };
         _autoEnhanceTab = new AntdUI.TabPage { Text = "自动强化", BackColor = Color.FromArgb(245, 246, 248) };
         _starForgeTab = new AntdUI.TabPage { Text = "星之铁匠铺", BackColor = Color.FromArgb(245, 246, 248) };
         _demandTab = new AntdUI.TabPage { Text = "需求分析", BackColor = Color.White };
@@ -86,6 +87,10 @@ public partial class MainForm
         _gearScanTab.Controls.Add(_gearScanContent);
         ScaleRuntimePage(_gearScanContent);
 
+        _gearAnalysisContent = CreateGearAnalysisContent();
+        _gearAnalysisTab.Controls.Add(_gearAnalysisContent);
+        ScaleRuntimePage(_gearAnalysisContent);
+
         _autoEnhanceContent = CreateAutoEnhanceContent();
         _autoEnhanceTab.Controls.Add(_autoEnhanceContent);
         ScaleRuntimePage(_autoEnhanceContent);
@@ -100,6 +105,7 @@ public partial class MainForm
 
         _mainTabs.Pages.Add(_equipmentTab);
         _mainTabs.Pages.Add(_gearScanTab);
+        _mainTabs.Pages.Add(_gearAnalysisTab);
         _mainTabs.Pages.Add(_autoEnhanceTab);
         _mainTabs.Pages.Add(_starForgeTab);
         _mainTabs.Pages.Add(_demandTab);
@@ -111,6 +117,7 @@ public partial class MainForm
         Controls.SetChildIndex(statusStrip, 1);
 
         LoadSettingsIntoControls();
+        RefreshGearAnalysisOptionsLabel();
         comboDevices.SelectedIndexChanged += comboDevices_SelectedIndexChanged;
         txtAddress.Leave += (_, _) => SaveSettingsFromControls();
         ResumeLayout(performLayout: true);
@@ -679,6 +686,7 @@ public partial class MainForm
         _settings.DisabledDemandProfiles = _disabledDemandProfiles
             .OrderBy(key => key, StringComparer.Ordinal)
             .ToList();
+        MarkGearAnalysisStaleIfNeeded();
         try
         {
             AppSettingsStore.Save(_settings);
@@ -722,6 +730,7 @@ public partial class MainForm
         _disabledDemandProfiles.Clear();
         _settings.DisabledDemandProfiles.Clear();
         LoadSettingsIntoControls();
+        RefreshGearAnalysisOptionsLabel();
         _demandBrowserControl.RefreshProfiles();
         SaveSettingsFromControls();
         ApplyRecognitionAvailability(showHotKeySuccess: false);
@@ -743,6 +752,7 @@ public partial class MainForm
     private void OnDemandProfilesChanged()
     {
         RefreshEquipmentEvaluation();
+        MarkGearAnalysisStaleIfNeeded();
     }
 
     private void MainTabs_SelectedIndexChanged(object sender, AntdUI.IntEventArgs e)
@@ -757,6 +767,7 @@ public partial class MainForm
     {
         var selected = _mainTabs.SelectedTab;
         if (_gearScanContent != null) _gearScanContent.Visible = selected == _gearScanTab;
+        if (_gearAnalysisContent != null) _gearAnalysisContent.Visible = selected == _gearAnalysisTab;
         if (_autoEnhanceContent != null) _autoEnhanceContent.Visible = selected == _autoEnhanceTab;
         if (_starForgeContent != null) _starForgeContent.Visible = selected == _starForgeTab;
         if (_demandBrowserControl != null) _demandBrowserControl.Visible = selected == _demandTab;

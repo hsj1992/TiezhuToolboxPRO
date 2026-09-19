@@ -245,14 +245,35 @@ public partial class MainForm
             DefaultBorderColor = Color.FromArgb(218, 220, 224),
         };
         _btnGearScanClearLog.Click += (_, _) => _gearScanLog.Clear();
+        _btnGearScanAnalyze = new AntdUI.Button
+        {
+            Text = "分析装备",
+            Anchor = AnchorStyles.Top | AnchorStyles.Right,
+            Location = new Point(766, 4),
+            Size = new Size(104, 34),
+            Radius = 6,
+            Enabled = false,
+            Type = AntdUI.TTypeMini.Primary,
+        };
+        _btnGearScanAnalyze.Click += (_, _) =>
+        {
+            if (_gearScanResult == null)
+                return;
+            _mainTabs.SelectedTab = _gearAnalysisTab;
+            LoadGearAnalysisFromScan();
+        };
         logHeader.Resize += (_, _) =>
         {
             _btnGearScanClearLog.Left = Math.Max(0, logHeader.ClientSize.Width - _btnGearScanClearLog.Width);
+            _btnGearScanAnalyze.Left = Math.Max(0, _btnGearScanClearLog.Left - _btnGearScanAnalyze.Width - ScalePixel(8));
             _lblGearScanStats.Left = Math.Max(
                 ScalePixel(260),
-                _btnGearScanClearLog.Left - _lblGearScanStats.Width - ScalePixel(8));
+                _btnGearScanAnalyze.Left - _lblGearScanStats.Width - ScalePixel(8));
         };
-        logHeader.Controls.AddRange(new Control[] { logTitle, _lblGearScanState, _lblGearScanStats, _btnGearScanClearLog });
+        logHeader.Controls.AddRange(new Control[]
+        {
+            logTitle, _lblGearScanState, _lblGearScanStats, _btnGearScanAnalyze, _btnGearScanClearLog,
+        });
 
         _gearScanLog = new RichTextBox
         {
@@ -576,6 +597,9 @@ public partial class MainForm
         _btnGearScanStop.Enabled = running && !processing;
         _btnGearScanImport.Enabled = !running && !processing;
         _btnGearScanExport.Enabled = !running && !processing && _gearScanResult != null;
+        _btnGearScanAnalyze.Enabled = !running && !processing && _gearScanResult != null;
+        if (_btnGearAnalysisFromScan != null)
+            _btnGearAnalysisFromScan.Enabled = !running && !processing && _gearScanResult != null && !_gearAnalysisBusy;
         _comboGearScanMinimumEnhance.Enabled = !running && !processing;
         _comboGearScanHeroFilter.Enabled = !running && !processing;
         _lblGearScanState.Text = state;

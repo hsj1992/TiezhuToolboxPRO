@@ -18,8 +18,9 @@
 ```
 src/TiezhuToolbox/            主程序（WinForms）
 ├── Program.cs                入口
-├── MainForm.cs / .Designer.cs 主界面与装备强化逻辑；AntdUI 页签包含装备强化、装备扫描、自动强化、星之铁匠铺、需求分析、软件设置。
+├── MainForm.cs / .Designer.cs 主界面与装备强化逻辑；AntdUI 页签包含装备强化、装备扫描、装备分析、自动强化、星之铁匠铺、需求分析、软件设置。
 ├── MainForm.Tabs.cs          页签装配、设置持久化和页签间识别启停。
+├── MainForm.GearAnalysis.cs  装备库批量分析页：导入 gear.txt / 本次扫描、统一评价、筛选排序与单件详情。
 ├── DemandBrowserControl.cs   只读套装需求浏览器，展示子类权重和英雄完整配装组合。
 ├── AppPaths.cs / AppSettings.cs 用户目录、原子写入和版本化软件设置（LocalAppData/TiezhuToolbox）。
 ├── AdbHelper.cs              adb.exe 定位（程序目录→PATH→SDK 环境变量→Android Studio 默认路径）、
@@ -39,7 +40,9 @@ src/TiezhuToolbox/            主程序（WinForms）
 │   └── EquipmentInfo.cs      识别结果模型
 ├── Modules/StarForge/        星之铁匠铺四副属性 OCR、目标匹配和 ADB 自动变更闭环
 ├── Modules/GearScan/         Windows pktmon 抓包、PCAPNG/TCP 重组、游戏循环 XOR 传输层解码、
-│                             LZ4/MessagePack 本地解析、离线 .pcapng/.txt 导入与 Fribbels gear.txt 导出；不调用远程解析服务。
+│                             LZ4/MessagePack 本地解析、离线 .pcapng/.txt 导入与 Fribbels gear.txt 导出；
+│                             GearImportService 将 gear.txt 映射为中文 EquipmentInfo 并逐件诊断；不调用远程解析服务。
+├── Modules/Recommend/EquipmentEvaluationService.cs 截图与批量分析共用的评价入口和参数快照。
 ├── Modules/Recommend/
 │   ├── DemandDatabase.cs     只读加载并校验内置 demand-profiles.json，不联网、不使用用户覆盖。
 │   ├── DemandDataModels.cs   套装、属性子类、英雄完整配装和八维权重模型。
@@ -88,6 +91,7 @@ cd tools/OcrTest && dotnet run -- --synthetic            # 权重匹配、右三
 cd tools/OcrTest && dotnet run -- --process-timeout      # 超时后子进程实体退出、管道收尾、参数转义及后台服务保留
 cd tools/OcrTest && dotnet run -- --ocr-conversion       # 真实转换标记、四行绑定、多分辨率、异常保护及模拟来源限制
 cd tools/OcrTest && dotnet run -- --gear-scan            # 合成 PCAPNG、TCP/XOR、LZ4/MessagePack、离线 gear.txt 校验与导出转换
+cd tools/OcrTest && dotnet run -- --gear-analysis [gear.txt] # 批量分析：英文映射、rolls-1、转换限制、评价一致性；可选全量样例
 cd tools/OcrTest && dotnet run -- --gear-scan-local <capture.pcapng> [gear.txt] # 保留抓包本地回放，可选与基准核心字段比对
 cd tools/OcrTest && dotnet run -- --ui-smoke             # ADB 顶栏交互、六页签、需求浏览器、离开装备页暂停持续识别
 cd tools/OcrTest && dotnet run -- --config-smoke         # 软件设置持久化/恢复默认
@@ -115,6 +119,8 @@ dotnet publish src/TiezhuToolbox -c Release -p:PublishProfile=win-x64  # 单文�
   先按子类评分选出前 N 再为这些子类生成英雄推荐。二者结果逐项一致（`--synthetic` 校验）。
 - 评估缓存键（MainForm 转换模拟缓存）必须覆盖装备内容、转换开关/比例、停用子类，
   以及需求数据版本（DemandDatabase.UpdatedAt + CustomDemandProfileStore.DataVersion），数据或开关变化即失效。
+- 装备库批量分析与截图识别共用 EquipmentEvaluationService / EvaluationOptions；批量只做轻量子类评分，选中单件后再加载英雄推荐。
+  缺少锁定字段 l 显示“未知”，不得默认为未锁；异常条目记录诊断，不静默丢弃。
 - 分段计时与计数（模型初始化/截图/解码/页面检测/det/rec/解析/评估/UI/保存/导航等待）在 `OcrDiagnostics`，
   默认关闭，基准与诊断时开启；`--benchmark` 报告 p50/p95、托管分配与 det/rec/解码次数。
 - **PaddleOCR 输入必须是 3 通道 BGR**：`PaddleOcrEngine.ToNormalizedTensor` 内部会把灰度/BGRA 转 BGR（直接按 3 通道读会越界崩溃，已踩过坑），调用方无需额外处理。

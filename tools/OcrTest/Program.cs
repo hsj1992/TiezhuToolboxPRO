@@ -56,6 +56,13 @@ if (args.Contains("--ocr-conversion"))
     return;
 }
 
+if (args.Contains("--gear-analysis"))
+{
+    Environment.ExitCode = OcrTest.GearAnalysisRegression.Run(
+        args.Skip(Array.IndexOf(args, "--gear-analysis") + 1).ToArray());
+    return;
+}
+
 if (args.Contains("--gear-scan-local"))
 {
     var optionIndex = Array.IndexOf(args, "--gear-scan-local");
@@ -1197,7 +1204,7 @@ if (args.Contains("--ui-smoke"))
                 ?? throw new InvalidOperationException("未找到主页签");
             var tabs = tabsField.GetValue(form) ?? throw new InvalidOperationException("主页签未初始化");
             var pages = tabs.GetType().GetProperty("Pages")?.GetValue(tabs) as System.Collections.ICollection;
-            if (pages?.Count != 6)
+            if (pages?.Count != 7)
                 throw new InvalidOperationException($"页签数量错误：{pages?.Count}");
 
             var selectedIndex = tabs.GetType().GetProperty("SelectedIndex")!;
@@ -1466,8 +1473,38 @@ if (args.Contains("--ui-smoke"))
                 throw new InvalidOperationException("装备扫描页初始状态不正确");
             if (gearScanLog.Right < gearScanLog.Parent!.ClientSize.Width - gearScanLog.Parent.Padding.Right - 2)
                 throw new InvalidOperationException("装备扫描日志未填满内容区");
+            var gearScanAnalyze = (Control)typeof(TiezhuToolbox.MainForm).GetField("_btnGearScanAnalyze",
+                System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.GetValue(form)!;
+            if (gearScanAnalyze.Enabled)
+                throw new InvalidOperationException("无扫描结果时分析装备按钮应禁用");
 
             selectedIndex.SetValue(tabs, 2);
+            Application.DoEvents();
+            CaptureTab("gear-analysis");
+            var analysisImport = (Control)typeof(TiezhuToolbox.MainForm).GetField("_btnGearAnalysisImport",
+                System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.GetValue(form)!;
+            var analysisStart = (Control)typeof(TiezhuToolbox.MainForm).GetField("_btnGearAnalysisStart",
+                System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.GetValue(form)!;
+            var analysisFromScan = (Control)typeof(TiezhuToolbox.MainForm).GetField("_btnGearAnalysisFromScan",
+                System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.GetValue(form)!;
+            var analysisGrid = (DataGridView)typeof(TiezhuToolbox.MainForm).GetField("_gearAnalysisGrid",
+                System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.GetValue(form)!;
+            if (!analysisImport.Enabled || analysisStart.Enabled || analysisFromScan.Enabled
+                || !analysisGrid.VirtualMode || analysisGrid.RowCount != 0 || timer.Enabled)
+                throw new InvalidOperationException("装备分析页初始状态不正确");
+            var analysisSearch = (Control)typeof(TiezhuToolbox.MainForm).GetField("_txtGearAnalysisSearch",
+                System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.GetValue(form)!;
+            var analysisSort = (Control)typeof(TiezhuToolbox.MainForm).GetField("_comboSort",
+                System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.GetValue(form)!;
+            var analysisFilters = (Control)typeof(TiezhuToolbox.MainForm).GetField("_gearAnalysisFilters",
+                System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.GetValue(form)!;
+            Application.DoEvents();
+            if (!analysisFilters.ClientRectangle.Contains(analysisSearch.Bounds)
+                || !analysisFilters.ClientRectangle.Contains(analysisSort.Bounds))
+                throw new InvalidOperationException(
+                    $"装备分析筛选控件被裁剪：筛选区={analysisFilters.ClientSize}，排序={analysisSort.Bounds}，搜索={analysisSearch.Bounds}");
+
+            selectedIndex.SetValue(tabs, 3);
             Application.DoEvents();
             CaptureTab("auto-enhance");
             var autoStart = (Control)typeof(TiezhuToolbox.MainForm).GetField("_btnAutoStart",
@@ -1480,7 +1517,7 @@ if (args.Contains("--ui-smoke"))
                 throw new InvalidOperationException(
                     $"自动强化日志未填满内容区：日志={autoLog.Bounds}，父容器={autoLog.Parent.ClientSize}");
 
-            selectedIndex.SetValue(tabs, 3);
+            selectedIndex.SetValue(tabs, 4);
             Application.DoEvents();
             CaptureTab("star-forge");
             var starForgeStart = (Control)typeof(TiezhuToolbox.MainForm).GetField("_btnStarForgeStart",
@@ -1495,7 +1532,7 @@ if (args.Contains("--ui-smoke"))
             if (starForgeLog.Right < starForgeLog.Parent!.ClientSize.Width - starForgeLog.Parent.Padding.Right - 2)
                 throw new InvalidOperationException("星之铁匠铺日志未填满内容区");
 
-            selectedIndex.SetValue(tabs, 4);
+            selectedIndex.SetValue(tabs, 5);
             Application.DoEvents();
             CaptureTab("demand-analysis");
             var demandBrowser = typeof(TiezhuToolbox.MainForm).GetField("_demandBrowserControl",
@@ -1577,7 +1614,7 @@ if (args.Contains("--ui-smoke"))
                 throw new InvalidOperationException("需求子类开关没有更新匹配过滤配置");
             if (timer.Enabled)
                 throw new InvalidOperationException("离开装备页后持续识别仍在运行");
-            selectedIndex.SetValue(tabs, 5);
+            selectedIndex.SetValue(tabs, 6);
             Application.DoEvents();
             var settingInputs = new[] { "numLeftThreshold", "numRightThreshold", "numLevel88Threshold", "comboRecognitionHotKey", "numRecognitionInterval" }
                 .Select(name => (Control)typeof(TiezhuToolbox.MainForm).GetField(name,
@@ -1672,7 +1709,7 @@ if (args.Contains("--ui-smoke"))
         throw new TimeoutException("界面冒烟测试超时");
     if (uiError != null)
         throw new InvalidOperationException("界面冒烟测试失败", uiError);
-    Console.WriteLine("界面冒烟测试通过：6 个页签，23 个套装需求");
+    Console.WriteLine("界面冒烟测试通过：7 个页签，23 个套装需求");
     return;
 }
 
