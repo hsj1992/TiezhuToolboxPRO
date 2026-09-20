@@ -46,13 +46,14 @@ public partial class MainForm
 
     private Image GetRecommendationAvatar(string path)
     {
-        if (!_recommendationAvatars.TryGetValue(path, out var image))
+        var avatarSize = ScalePixel(36);
+        var cacheKey = $"{path}|{avatarSize}";
+        if (!_recommendationAvatars.TryGetValue(cacheKey, out var image))
         {
             using var raw = LoadImageNoLock(path);
-            var avatarSize = ScalePixel(36);
             var radius = ScalePixel(6);
             image = CreateRoundedAvatar(raw, avatarSize, radius);
-            _recommendationAvatars.Add(path, image);
+            _recommendationAvatars.Add(cacheKey, image);
         }
         return image;
     }
@@ -65,27 +66,18 @@ public partial class MainForm
         g.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.HighQualityBicubic;
         g.PixelOffsetMode = System.Drawing.Drawing2D.PixelOffsetMode.HighQuality;
 
-        using var path = GetRoundedRectPath(new Rectangle(0, 0, size, size), radius);
+        using var path = GetRoundedRectPath(new Rectangle(1, 1, size - 3, size - 3), radius);
         g.SetClip(path);
         g.DrawImage(src, 0, 0, size, size);
         g.ResetClip();
 
-        using var borderPen = new Pen(Color.FromArgb(180, 218, 220, 224), 1.2F);
+        using var borderPen = new Pen(E7Theme.Gold, Math.Max(1.2F, size / 36F));
         g.DrawPath(borderPen, path);
         return bmp;
     }
 
     private static System.Drawing.Drawing2D.GraphicsPath GetRoundedRectPath(Rectangle rect, int radius)
-    {
-        var path = new System.Drawing.Drawing2D.GraphicsPath();
-        var diameter = Math.Max(2, radius * 2);
-        path.AddArc(rect.X, rect.Y, diameter, diameter, 180, 90);
-        path.AddArc(rect.Right - diameter, rect.Y, diameter, diameter, 270, 90);
-        path.AddArc(rect.Right - diameter, rect.Bottom - diameter, diameter, diameter, 0, 90);
-        path.AddArc(rect.X, rect.Bottom - diameter, diameter, diameter, 90, 90);
-        path.CloseFigure();
-        return path;
-    }
+        => E7Theme.RoundedRect(rect, radius);
 
     private void DisposeRecommendationAvatars()
     {

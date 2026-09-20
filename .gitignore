@@ -18,3 +18,10 @@ screenshots/
 # OS
 Thumbs.db
 Desktop.ini
+
+# 本地验证产物及可能包含账号数据的临时输入
+/tmp/
+obj-verify/
+/benchmark_*.json
+*_debug.png
+*_level.png

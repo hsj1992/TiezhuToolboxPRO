@@ -20,6 +20,7 @@ internal static class GearAnalysisRegression
         MappingUnknownSetAndMissingFields();
         MappingDuplicateAndCorrupt();
         MappingLevelZeroAndGearCode();
+        MappingLocation();
         MappingEnhanceSteps();
         IncompletePlusFifteenIsBlocking();
         EmptyAndInvalidFiles();
@@ -149,6 +150,30 @@ internal static class GearAnalysisRegression
         Check(item.Info.Level == 88 && item.LevelRepaired, "等级 0 未按 88 级修复");
         Check(item.Info.Quality.Contains("武器", StringComparison.Ordinal), "缺少 gear 时未按代码还原部位");
         Console.WriteLine("  修复：等级 0 与代码还原部位正确");
+    }
+
+    private static void MappingLocation()
+    {
+        var imported = GearImportService.Import("""
+            {"items":[
+              {"ingameId":"bag","gear":"Weapon","rank":"Epic","set":"SpeedSet","level":90,"enhance":15,"storage":false,
+                "main":{"type":"Attack","value":515},
+                "substats":[{"type":"Speed","value":10,"rolls":3},{"type":"CriticalHitChancePercent","value":12,"rolls":2},
+                  {"type":"CriticalHitDamagePercent","value":14,"rolls":2},{"type":"AttackPercent","value":8,"rolls":2}]},
+              {"ingameId":"vault","gear":"Weapon","rank":"Epic","set":"SpeedSet","level":90,"enhance":15,"storage":true,
+                "main":{"type":"Attack","value":515},
+                "substats":[{"type":"Speed","value":10,"rolls":3},{"type":"CriticalHitChancePercent","value":12,"rolls":2},
+                  {"type":"CriticalHitDamagePercent","value":14,"rolls":2},{"type":"AttackPercent","value":8,"rolls":2}]},
+              {"ingameId":"legacy","gear":"Weapon","rank":"Epic","set":"SpeedSet","level":90,"enhance":15,
+                "main":{"type":"Attack","value":515},
+                "substats":[{"type":"Speed","value":10,"rolls":3},{"type":"CriticalHitChancePercent","value":12,"rolls":2},
+                  {"type":"CriticalHitDamagePercent","value":14,"rolls":2},{"type":"AttackPercent","value":8,"rolls":2}]}
+            ]}
+            """);
+        Check(imported.Items[0].Location == GearLocation.Backpack, "storage=false 未映射为背包");
+        Check(imported.Items[1].Location == GearLocation.Storage, "storage=true 未映射为保管库");
+        Check(imported.Items[2].Location == GearLocation.Backpack, "缺省 storage 应按背包处理");
+        Console.WriteLine("  映射：背包/保管库位置正确");
     }
 
     private static void MappingEnhanceSteps()
@@ -335,6 +360,9 @@ internal static class GearAnalysisRegression
                 $"{EquipmentEvaluationService.CategoryLabel(pair.Key)} {pair.Value}")));
         Check(result.Rows.Count(row => row.Item.LockStatus == GearLockStatus.Unknown) == 1287,
             "缺少 l 字段未按未知锁定统计");
+        Check(imported.Items.Count(item => item.Location == GearLocation.Storage) == 348
+              && imported.Items.Count(item => item.Location == GearLocation.Backpack) == 2014,
+            "背包/保管库数量与样例不符");
         Check(result.Rows.All(row => row.Item.IngameId.Length > 0), "存在空装备 ID");
     }
 

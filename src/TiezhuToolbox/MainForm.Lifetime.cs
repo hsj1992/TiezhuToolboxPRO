@@ -39,6 +39,7 @@ public partial class MainForm
         _shutdownRequested = true;
         Enabled = false;
         continuousRecognitionTimer.Stop();
+        _shellTimer?.Stop();
         if (_registeredRecognitionHotKey != Keys.None)
         {
             UnregisterHotKey(Handle, RecognitionHotKeyId);

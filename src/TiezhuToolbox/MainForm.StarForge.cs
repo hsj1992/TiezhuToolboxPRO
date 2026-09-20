@@ -34,8 +34,8 @@ public partial class MainForm
         var host = new TableLayoutPanel
         {
             Dock = DockStyle.Fill,
-            BackColor = Color.FromArgb(245, 246, 248),
-            Padding = new Padding(24),
+            BackColor = E7Theme.Background,
+            Padding = new Padding(18),
             ColumnCount = 1,
             RowCount = 3,
         };
@@ -47,7 +47,7 @@ public partial class MainForm
         var controlCard = new Panel
         {
             Dock = DockStyle.Fill,
-            BackColor = Color.White,
+            BackColor = E7Theme.Surface,
             Padding = new Padding(22),
             Margin = new Padding(0, 0, 0, 14),
         };
@@ -55,14 +55,14 @@ public partial class MainForm
         {
             Text = "星之铁匠铺",
             Font = new Font("Microsoft YaHei UI", 17F, FontStyle.Bold),
-            ForeColor = TextDarkColor,
+            ForeColor = E7Theme.Text,
             Location = new Point(22, 16),
             AutoSize = true,
         };
         var hint = new Label
         {
             Text = "请在游戏中打开星之铁匠铺并进入副能力值变更页面。所有启用的目标必须同时出现且达到最低值才会停止。",
-            ForeColor = Color.FromArgb(95, 99, 104),
+            ForeColor = E7Theme.Muted,
             Location = new Point(24, 54),
             Size = new Size(850, 24),
             AutoEllipsis = true,
@@ -70,7 +70,7 @@ public partial class MainForm
         var warning = new Label
         {
             Text = "注意：每次变更会消耗游戏内持有点数；程序无法完整确认页面、按钮或四条副属性时会立即停机。",
-            ForeColor = AdviceGiveUpColor,
+            ForeColor = E7Theme.Red,
             Font = new Font("Microsoft YaHei UI", 9.5F, FontStyle.Bold),
             Location = new Point(24, 78),
             Size = new Size(850, 24),
@@ -80,7 +80,7 @@ public partial class MainForm
         {
             Text = "目标条件",
             Font = new Font("Microsoft YaHei UI", 10.5F, FontStyle.Bold),
-            ForeColor = TextDarkColor,
+            ForeColor = E7Theme.Gold,
             Location = new Point(24, 108),
             Size = new Size(100, 28),
             TextAlign = ContentAlignment.MiddleLeft,
@@ -88,52 +88,72 @@ public partial class MainForm
 
         for (var i = 0; i < 4; i++)
         {
-            var top = 138 + i * 37;
+            var top = 138 + i * 38;
+            var slot = new E7CardPanel
+            {
+                Location = new Point(18, top - 3),
+                Size = new Size(448, 36),
+                BackColor = i % 2 == 0 ? E7Theme.Raised : E7Theme.Surface,
+                Padding = new Padding(5, 1, 5, 1),
+            };
             var enabled = new AntdUI.Checkbox
             {
                 Text = $"目标 {i + 1}",
-                Location = new Point(24, top),
+                Location = new Point(6, 2),
                 Size = new Size(82, 32),
+                ForeColor = E7Theme.Gold,
             };
             var stat = new AntdUI.Select
             {
                 List = true,
                 ReadOnly = false,
-                Location = new Point(112, top),
+                Location = new Point(92, 2),
                 Size = new Size(142, 32),
                 Radius = 6,
+                ColorScheme = AntdUI.TAMode.Dark,
+                BackColor = E7Theme.Raised,
+                ForeColor = E7Theme.Text,
+                BorderColor = Color.FromArgb(70, E7Theme.Gold),
             };
             stat.Items.AddRange(StarForgeRules.StatNames.Cast<object>().ToArray());
             var minimumLabel = new Label
             {
                 Text = "最低值",
-                ForeColor = TextDarkColor,
-                Location = new Point(270, top),
-                Size = new Size(56, 32),
+                ForeColor = E7Theme.Muted,
+                Location = new Point(240, 2),
+                Size = new Size(54, 32),
                 TextAlign = ContentAlignment.MiddleLeft,
             };
             var minimum = new AntdUI.InputNumber
             {
-                Location = new Point(326, top),
+                Location = new Point(298, 2),
                 Size = new Size(92, 32),
                 Minimum = 0,
                 Maximum = 99999,
                 Value = 5,
                 Radius = 6,
+                ColorScheme = AntdUI.TAMode.Dark,
+                BackColor = E7Theme.Raised,
+                ForeColor = E7Theme.Text,
+                BorderColor = Color.FromArgb(70, E7Theme.Gold),
             };
             var unit = new Label
             {
                 Text = string.Empty,
-                ForeColor = Color.FromArgb(95, 99, 104),
-                Location = new Point(424, top),
+                ForeColor = E7Theme.Muted,
+                Location = new Point(394, 2),
                 Size = new Size(28, 32),
                 TextAlign = ContentAlignment.MiddleLeft,
             };
             var row = new StarForgeTargetRow { Enabled = enabled, Stat = stat, Minimum = minimum, Unit = unit };
             _starForgeRows.Add(row);
 
+            var slotIndex = i;
             enabled.CheckedChanged += (_, _) =>
             {
+                slot.BackColor = enabled.Checked
+                    ? Color.FromArgb(28, 38, 58)
+                    : (slotIndex % 2 == 0 ? E7Theme.Raised : E7Theme.Surface);
                 SaveSettingsFromControls();
                 RefreshStarForgeIdleMetrics();
             };
@@ -146,13 +166,14 @@ public partial class MainForm
                     row.Minimum.Value = (decimal)StarForgeRules.GetDefaultMinimum(selected);
                 SaveSettingsFromControls();
             };
-            controlCard.Controls.AddRange(new Control[] { enabled, stat, minimumLabel, minimum, unit });
+            slot.Controls.AddRange(new Control[] { enabled, stat, minimumLabel, minimum, unit });
+            controlCard.Controls.Add(slot);
         }
 
         var maxLabel = new Label
         {
             Text = "最多变更",
-            ForeColor = TextDarkColor,
+            ForeColor = E7Theme.Text,
             Location = new Point(494, 143),
             Size = new Size(76, 32),
             TextAlign = ContentAlignment.MiddleLeft,
@@ -165,6 +186,10 @@ public partial class MainForm
             Maximum = 9999,
             Value = 100,
             Radius = 6,
+            ColorScheme = AntdUI.TAMode.Dark,
+            BackColor = E7Theme.Raised,
+            ForeColor = E7Theme.Text,
+            BorderColor = Color.FromArgb(70, E7Theme.Gold),
         };
         _numStarForgeMaximumChanges.ValueChanged += (_, _) =>
         {
@@ -174,7 +199,7 @@ public partial class MainForm
         var timesLabel = new Label
         {
             Text = "次",
-            ForeColor = Color.FromArgb(95, 99, 104),
+            ForeColor = E7Theme.Muted,
             Location = new Point(670, 143),
             Size = new Size(28, 32),
             TextAlign = ContentAlignment.MiddleLeft,
@@ -182,7 +207,7 @@ public partial class MainForm
         _lblStarForgeDevice = new Label
         {
             Text = "设备：跟随装备强化页的设备选择",
-            ForeColor = TextDarkColor,
+            ForeColor = E7Theme.Text,
             Location = new Point(494, 185),
             Size = new Size(360, 32),
             TextAlign = ContentAlignment.MiddleLeft,
@@ -207,9 +232,9 @@ public partial class MainForm
             Radius = 6,
             Enabled = false,
             BorderWidth = 1,
-            DefaultBack = Color.White,
-            DefaultBorderColor = AdviceGiveUpColor,
-            ForeColor = AdviceGiveUpColor,
+            DefaultBack = E7Theme.Raised,
+            DefaultBorderColor = E7Theme.Red,
+            ForeColor = E7Theme.Red,
             Anchor = AnchorStyles.Top | AnchorStyles.Right,
         };
         _btnStarForgeStop.Click += (_, _) =>
@@ -236,7 +261,7 @@ public partial class MainForm
         var logCard = new Panel
         {
             Dock = DockStyle.Fill,
-            BackColor = Color.White,
+            BackColor = E7Theme.Surface,
             Padding = new Padding(18),
             Margin = Padding.Empty,
         };
@@ -245,7 +270,7 @@ public partial class MainForm
         {
             Text = "识别与变更日志",
             Font = new Font("Microsoft YaHei UI", 11F, FontStyle.Bold),
-            ForeColor = TextDarkColor,
+            ForeColor = E7Theme.Text,
             Dock = DockStyle.Left,
             Width = 150,
             TextAlign = ContentAlignment.MiddleLeft,
@@ -253,7 +278,7 @@ public partial class MainForm
         _lblStarForgeState = new Label
         {
             Text = "未开始",
-            ForeColor = AdviceNoneColor,
+            ForeColor = E7Theme.Muted,
             TextAlign = ContentAlignment.MiddleLeft,
         };
         _starForgeStatusBadge = CreateStatusBadge(_lblStarForgeState, 136);
@@ -261,7 +286,7 @@ public partial class MainForm
         _lblStarForgeStats = new Label
         {
             Text = "已变更 0 次",
-            ForeColor = Color.FromArgb(95, 99, 104),
+            ForeColor = E7Theme.Muted,
             Dock = DockStyle.Right,
             Width = 180,
             TextAlign = ContentAlignment.MiddleRight,
@@ -275,8 +300,9 @@ public partial class MainForm
             Radius = 6,
             Margin = new Padding(8, 4, 0, 4),
             BorderWidth = 1,
-            DefaultBack = Color.White,
-            DefaultBorderColor = Color.FromArgb(218, 220, 224),
+            DefaultBack = E7Theme.Raised,
+            DefaultBorderColor = Color.FromArgb(70, E7Theme.Gold),
+            ForeColor = E7Theme.Gold,
         };
         clear.Click += (_, _) => _starForgeLog.Clear();
         logHeader.Controls.AddRange(new Control[] { logTitle, _starForgeStatusBadge, _lblStarForgeStats, clear });
@@ -284,10 +310,10 @@ public partial class MainForm
         {
             Dock = DockStyle.Fill,
             ReadOnly = true,
-            BackColor = Color.FromArgb(248, 249, 250),
-            ForeColor = TextDarkColor,
-            BorderStyle = BorderStyle.FixedSingle,
-            Font = new Font("Microsoft YaHei UI", 9.5F),
+            BackColor = Color.FromArgb(9, 14, 24),
+            ForeColor = E7Theme.Muted,
+            BorderStyle = BorderStyle.None,
+            Font = new Font("Consolas", 9.5F),
             DetectUrls = false,
             WordWrap = true,
             ScrollBars = RichTextBoxScrollBars.Vertical,
@@ -340,7 +366,7 @@ public partial class MainForm
 
         var targetDescription = string.Join("、", targets.Select(target =>
             $"{target.StatName} ≥ {StarForgeRules.FormatTarget(target)}"));
-        var confirmation = MessageBox.Show(
+        var confirmation = E7Notifications.Show(
             this,
             $"程序会消耗游戏内持有点数，反复点击“变更副能力值”。\r\n\r\n" +
             $"目标：{targetDescription}\r\n" +
@@ -363,6 +389,8 @@ public partial class MainForm
         _lblStarForgeDevice.Text = $"设备：{device.Serial}";
         UpdateStatusBadge(_starForgeStatusBadge, _lblStarForgeState, "运行中", AutomationBadgeState.Running);
         UpdateStarForgeMetrics(0, (int)_numStarForgeMaximumChanges.Value, 0, targets.Count);
+        _cardForgeChanges?.SetActive(true);
+        _cardForgeMatch?.SetActive(true);
         _starForgeLog.Clear();
         ApplyRecognitionAvailability(showHotKeySuccess: false);
 
@@ -371,7 +399,7 @@ public partial class MainForm
             if (_shutdownRequested || IsDisposed || Disposing) return;
             UpdateStarForgeMetrics(value.Changes, (int)_numStarForgeMaximumChanges.Value,
                 value.MatchedTargets, value.TargetCount == 0 ? targets.Count : value.TargetCount);
-            AppendStarForgeLog(value.Message, value.IsRecognition ? AdviceReforgeColor : TextDarkColor);
+            AppendStarForgeLog(value.Message, value.IsRecognition ? AdviceReforgeColor : E7Theme.Text);
         });
 
         try
@@ -407,6 +435,8 @@ public partial class MainForm
             _starForgeCancellation = null;
             if (!IsDisposed)
             {
+                _cardForgeChanges?.SetActive(false);
+                _cardForgeMatch?.SetActive(false);
                 SetStarForgeControlsEnabled(true);
                 _btnStarForgeStop.Enabled = false;
                 _btnAutoStart.Enabled = true;

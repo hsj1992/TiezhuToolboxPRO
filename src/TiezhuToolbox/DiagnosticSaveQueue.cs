@@ -28,6 +28,13 @@ public static class DiagnosticSaveQueue
     /// <summary>因队列满被淘汰或丢弃的诊断项总数（含优先级项）。</summary>
     public static long DroppedItemCount => Interlocked.Read(ref _droppedItemCount);
 
+    /// <summary>供状态栏读取的待保存/正在保存项数，不触发后台线程或磁盘访问。</summary>
+    public static (int Pending, int Writing) GetActivity()
+    {
+        lock (Gate)
+            return (Pending.Count, Volatile.Read(ref _inFlight));
+    }
+
     /// <summary>
     /// 入队一份已编码的 PNG 字节，写入指定完整路径（由调用方一次确定，含帧序号与时间戳）。
     /// 字节数组所有权移交队列。

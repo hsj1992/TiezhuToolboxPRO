@@ -11,6 +11,13 @@ public enum GearLockStatus
     Unknown,
 }
 
+public enum GearLocation
+{
+    Backpack,
+    Storage,
+    Unknown,
+}
+
 public sealed class ImportedHero
 {
     public required string Id { get; init; }
@@ -25,6 +32,7 @@ public sealed class ImportedGearItem
     public string IngameEquippedId { get; init; } = string.Empty;
     public required EquipmentInfo Info { get; init; }
     public GearLockStatus LockStatus { get; init; } = GearLockStatus.Unknown;
+    public GearLocation Location { get; init; } = GearLocation.Backpack;
     public bool IsEquipped { get; init; }
     public string? EquippedHeroName { get; init; }
     public IReadOnlyList<string> Diagnostics { get; init; } = Array.Empty<string>();
@@ -137,6 +145,7 @@ public static class GearEquipmentMapper
         }
 
         var lockStatus = ReadLockStatus(item, diagnostics);
+        var location = ReadLocation(item, diagnostics);
 
         var gear = ReadString(item, "gear");
         if (string.IsNullOrWhiteSpace(gear) || !GearNames.ContainsKey(gear))
@@ -268,6 +277,7 @@ public static class GearEquipmentMapper
             IngameEquippedId = equippedId,
             Info = info,
             LockStatus = lockStatus,
+            Location = location,
             IsEquipped = isEquipped,
             EquippedHeroName = equippedName,
             Diagnostics = diagnostics,
@@ -495,6 +505,20 @@ public static class GearEquipmentMapper
                 return gear;
         }
         return GearLetters.TryGetValue(char.ToLowerInvariant(code[^1]), out var fromCode) ? fromCode : null;
+    }
+
+    /// <summary>
+    /// 本程序扫描给保管库写 storage=true、背包写 false；历史导出只给保管库打标。
+    /// 缺省按背包处理。标准 Fribbels 文件若无此字段也会显示为背包。
+    /// </summary>
+    private static GearLocation ReadLocation(JsonObject item, List<string> diagnostics)
+    {
+        if (!item.ContainsKey("storage"))
+            return GearLocation.Backpack;
+        if (item["storage"] is JsonValue value && value.TryGetValue<bool>(out var storage))
+            return storage ? GearLocation.Storage : GearLocation.Backpack;
+        diagnostics.Add("位置字段 storage 无法识别，按未知处理");
+        return GearLocation.Unknown;
     }
 
     private static GearLockStatus ReadLockStatus(JsonObject item, List<string> diagnostics)

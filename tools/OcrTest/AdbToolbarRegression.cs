@@ -71,7 +71,7 @@ internal sealed class AdbToolbarRegression : IDisposable
         var connect = Field<AntdUI.Button>(form, "btnConnect");
         var refresh = Field<AntdUI.Button>(form, "btnRefresh");
         var settings = Field<AppSettings>(form, "_settings");
-        var status = Field<ToolStripStatusLabel>(form, "toolStripStatusLabel");
+        var status = Field<Label>(form, "toolStripStatusLabel");
         string StatusText() => status.Text ?? string.Empty;
         if (address.List || address.ReadOnly)
             throw new InvalidOperationException("ADB 地址下拉框必须允许手工输入");

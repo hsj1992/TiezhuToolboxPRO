@@ -1250,7 +1250,7 @@ if (args.Contains("--ui-smoke"))
             var toolbar = deviceCombo.Parent!;
             if (toolbar.Controls.OfType<AntdUI.Select>().Count() != 2)
                 throw new InvalidOperationException("顶栏应只有当前设备、ADB 地址两个下拉框");
-            if (toolbar.Controls["lblCurrentDevice"]?.Text != "当前设备"
+            if (toolbar.Controls["lblCurrentDevice"]?.Text?.StartsWith("当前设备") != true
                 || toolbar.Controls["lblAdbAddress"]?.Text != "ADB 地址")
                 throw new InvalidOperationException("设备与地址控件缺少明确标签");
             void AssertToolbarNoOverlap(string scenario)
@@ -1499,10 +1499,11 @@ if (args.Contains("--ui-smoke"))
             var analysisFilters = (Control)typeof(TiezhuToolbox.MainForm).GetField("_gearAnalysisFilters",
                 System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.GetValue(form)!;
             Application.DoEvents();
-            if (!analysisFilters.ClientRectangle.Contains(analysisSearch.Bounds)
-                || !analysisFilters.ClientRectangle.Contains(analysisSort.Bounds))
+            if (!analysisSearch.Parent!.ClientRectangle.Contains(analysisSearch.Bounds)
+                || !analysisSort.Parent!.ClientRectangle.Contains(analysisSort.Bounds))
                 throw new InvalidOperationException(
                     $"装备分析筛选控件被裁剪：筛选区={analysisFilters.ClientSize}，排序={analysisSort.Bounds}，搜索={analysisSearch.Bounds}");
+            OcrTest.GearAnalysisUiRegression.Verify(form, CaptureTab);
 
             selectedIndex.SetValue(tabs, 3);
             Application.DoEvents();
@@ -1516,6 +1517,12 @@ if (args.Contains("--ui-smoke"))
             if (autoLog.Right < autoLog.Parent!.ClientSize.Width - autoLog.Parent.Padding.Right - 2)
                 throw new InvalidOperationException(
                     $"自动强化日志未填满内容区：日志={autoLog.Bounds}，父容器={autoLog.Parent.ClientSize}");
+            var cardProcessed = typeof(TiezhuToolbox.MainForm).GetField("_cardProcessed",
+                System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.GetValue(form)!;
+            var valLabel = cardProcessed.GetType().GetField("_value",
+                System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.GetValue(cardProcessed) as Label;
+            if (valLabel != null && (valLabel.ForeColor.R + valLabel.ForeColor.G + valLabel.ForeColor.B) < 150)
+                throw new InvalidOperationException($"自动强化「总处理量」数字颜色过暗，无法在暗色背景下辨识：{valLabel.ForeColor}");
 
             selectedIndex.SetValue(tabs, 4);
             Application.DoEvents();
@@ -1531,6 +1538,25 @@ if (args.Contains("--ui-smoke"))
                 throw new InvalidOperationException("星之铁匠铺页初始状态不正确");
             if (starForgeLog.Right < starForgeLog.Parent!.ClientSize.Width - starForgeLog.Parent.Padding.Right - 2)
                 throw new InvalidOperationException("星之铁匠铺日志未填满内容区");
+            var starForgeRowsField = typeof(TiezhuToolbox.MainForm).GetField("_starForgeRows",
+                System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.GetValue(form);
+            var starForgeRowsList = (System.Collections.IList)starForgeRowsField!;
+            if (starForgeRowsList.Count != 4)
+                throw new InvalidOperationException($"星之铁匠铺目标槽位数量错误：{starForgeRowsList.Count}");
+            foreach (var rowObj in starForgeRowsList)
+            {
+                var rowType = rowObj.GetType();
+                var chk = (Control)rowType.GetProperty("Enabled")!.GetValue(rowObj)!;
+                var statSelect = (Control)rowType.GetProperty("Stat")!.GetValue(rowObj)!;
+                var num = (Control)rowType.GetProperty("Minimum")!.GetValue(rowObj)!;
+                var slotPanel = chk.Parent;
+                if (slotPanel == null || !slotPanel.ClientRectangle.Contains(chk.Bounds)
+                    || !slotPanel.ClientRectangle.Contains(statSelect.Bounds)
+                    || !slotPanel.ClientRectangle.Contains(num.Bounds))
+                {
+                    throw new InvalidOperationException($"星之铁匠铺目标卡槽子控件被裁剪或越界：{chk.Bounds}, {statSelect.Bounds}, {num.Bounds}");
+                }
+            }
 
             selectedIndex.SetValue(tabs, 5);
             Application.DoEvents();
@@ -1612,6 +1638,7 @@ if (args.Contains("--ui-smoke"))
             if (firstProfileSwitch.Tag is not string disabledKey
                 || !disabledProfiles.Contains(disabledKey))
                 throw new InvalidOperationException("需求子类开关没有更新匹配过滤配置");
+            OcrTest.DemandBrowserUiRegression.Verify(demandBrowser, CaptureTab);
             if (timer.Enabled)
                 throw new InvalidOperationException("离开装备页后持续识别仍在运行");
             selectedIndex.SetValue(tabs, 6);

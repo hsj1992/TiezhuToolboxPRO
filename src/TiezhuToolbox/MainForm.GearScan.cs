@@ -16,6 +16,8 @@ public partial class MainForm
     private Label _lblGearScanState = null!;
     private Label _lblGearScanStats = null!;
     private RichTextBox _gearScanLog = null!;
+    private readonly List<E7CardPanel> _gearScanSteps = [];
+    private readonly List<Label> _gearScanStepNumbers = [];
     private GearScanCapture? _gearScanCapture;
     private GearScanResult? _gearScanResult;
     private CancellationTokenSource? _gearScanCancellation;
@@ -34,55 +36,88 @@ public partial class MainForm
         var host = new TableLayoutPanel
         {
             Dock = DockStyle.Fill,
-            BackColor = Color.FromArgb(245, 246, 248),
-            Padding = new Padding(24),
+            BackColor = E7Theme.Background,
+            Padding = new Padding(20),
             ColumnCount = 1,
             RowCount = 2,
+            Name = "gearScanWizardHost",
         };
         host.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        host.RowStyles.Add(new RowStyle(SizeType.Absolute, 224));
+        host.RowStyles.Add(new RowStyle(SizeType.Absolute, 270));
         host.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
 
-        var controlCard = new Panel
+        var controlCard = new E7CardPanel
         {
             Dock = DockStyle.Fill,
-            BackColor = Color.White,
-            Padding = new Padding(22),
+            Name = "gearScanWizardCard",
+            Padding = new Padding(20),
             Margin = new Padding(0, 0, 0, 14),
         };
         var title = new Label
         {
-            Text = "装备扫描",
-            Font = new Font("Microsoft YaHei UI", 17F, FontStyle.Bold),
-            ForeColor = TextDarkColor,
-            Location = new Point(22, 16),
+            Text = "装备扫描向导",
+            Font = new Font("Microsoft YaHei UI", 16F, FontStyle.Bold),
+            ForeColor = E7Theme.Text,
+            BackColor = Color.Transparent,
+            Location = new Point(20, 14),
             AutoSize = true,
         };
         var hint = new Label
         {
-            Text = "关闭游戏后开始扫描，再启动第七史诗并进入大厅；如需仓库装备，请在停止前打开装备仓库一次。",
-            ForeColor = Color.FromArgb(95, 99, 104),
-            Location = new Point(24, 55),
+            Text = "关闭游戏后开始。向导只读取本机网络数据，不会修改游戏或上传账号信息。",
+            ForeColor = E7Theme.Muted,
+            BackColor = Color.Transparent,
+            Location = new Point(22, 48),
             Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right,
-            Size = new Size(820, 24),
+            Size = new Size(820, 22),
             AutoEllipsis = true,
         };
-        var privacy = new Label
+        var portPill = new Label
         {
-            Text = "支持国际服（3333）与中国服（5222）自动识别；导入已有抓包或 gear.txt 无需管理员权限，游戏数据全程仅在本机处理。",
-            ForeColor = AdviceContinueColor,
-            Font = new Font("Microsoft YaHei UI", 9.5F, FontStyle.Bold),
-            Location = new Point(24, 80),
-            Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right,
-            Size = new Size(820, 24),
-            AutoEllipsis = true,
+            Name = "gearScanPortPill",
+            Text = "  自动识别端口  国际服 3333  /  中国服 5222  ",
+            ForeColor = E7Theme.Green,
+            BackColor = Color.FromArgb(24, 49, 46),
+            Font = new Font("Microsoft YaHei UI", 9F, FontStyle.Bold),
+            Location = new Point(22, 76),
+            Size = new Size(350, 27),
+            TextAlign = ContentAlignment.MiddleCenter,
         };
+
+        var steps = new TableLayoutPanel
+        {
+            Name = "gearScanWizardSteps",
+            Location = new Point(20, 111),
+            Size = new Size(820, 82),
+            Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right,
+            ColumnCount = 3, RowCount = 1, BackColor = Color.Transparent,
+        };
+        for (var i = 0; i < 3; i++) steps.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 33.333F));
+        steps.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        _gearScanSteps.Clear();
+        _gearScanStepNumbers.Clear();
+        var stepData = new[]
+        {
+            ("1", "开始扫描", "允许管理员权限，启动本机抓包"),
+            ("2", "打开游戏", "进入大厅；需要仓库装备时打开仓库"),
+            ("3", "停止并解析", "本地解密并生成可导出的装备数据"),
+        };
+        for (var i = 0; i < stepData.Length; i++)
+        {
+            var step = new E7CardPanel { Dock = DockStyle.Fill, Margin = new Padding(i == 0 ? 0 : 6, 0, i == 2 ? 0 : 6, 0), Padding = new Padding(46, 10, 10, 8), Name = $"gearScanStep{i + 1}" };
+            var number = new Label { Text = stepData[i].Item1, ForeColor = E7Theme.Background, BackColor = E7Theme.Gold, Font = new Font("Microsoft YaHei UI", 11F, FontStyle.Bold), TextAlign = ContentAlignment.MiddleCenter, Location = new Point(10, 18), Size = new Size(28, 28) };
+            var stepTitle = new Label { Text = stepData[i].Item2, ForeColor = E7Theme.Text, BackColor = Color.Transparent, Font = new Font("Microsoft YaHei UI", 10F, FontStyle.Bold), Dock = DockStyle.Top, Height = 26 };
+            var detail = new Label { Text = stepData[i].Item3, ForeColor = E7Theme.Muted, BackColor = Color.Transparent, Dock = DockStyle.Fill, AutoEllipsis = true };
+            step.Controls.Add(detail); step.Controls.Add(stepTitle); step.Controls.Add(number);
+            steps.Controls.Add(step, i, 0);
+            _gearScanSteps.Add(step); _gearScanStepNumbers.Add(number);
+        }
 
         var enhanceLabel = new Label
         {
             Text = "最低强化",
-            ForeColor = TextDarkColor,
-            Location = new Point(24, 116),
+            ForeColor = E7Theme.Muted, BackColor = Color.Transparent,
+            Location = new Point(20, 207),
             Size = new Size(72, 34),
             TextAlign = ContentAlignment.MiddleLeft,
         };
@@ -90,9 +125,10 @@ public partial class MainForm
         {
             List = true,
             ReadOnly = false,
-            Location = new Point(96, 116),
+            Location = new Point(92, 207),
             Size = new Size(82, 34),
             Radius = 6,
+            ColorScheme = AntdUI.TAMode.Dark, BackColor = E7Theme.Raised, ForeColor = E7Theme.Text,
         };
         _comboGearScanMinimumEnhance.Items.AddRange(new object[] { "+0", "+3", "+6", "+9", "+12", "+15" });
         _comboGearScanMinimumEnhance.SelectedIndexChanged += (_, _) => SaveSettingsFromControls();
@@ -100,8 +136,8 @@ public partial class MainForm
         var heroFilterLabel = new Label
         {
             Text = "英雄过滤",
-            ForeColor = TextDarkColor,
-            Location = new Point(204, 116),
+            ForeColor = E7Theme.Muted, BackColor = Color.Transparent,
+            Location = new Point(190, 207),
             Size = new Size(72, 34),
             TextAlign = ContentAlignment.MiddleLeft,
         };
@@ -109,9 +145,10 @@ public partial class MainForm
         {
             List = true,
             ReadOnly = false,
-            Location = new Point(276, 116),
+            Location = new Point(262, 207),
             Size = new Size(176, 34),
             Radius = 6,
+            ColorScheme = AntdUI.TAMode.Dark, BackColor = E7Theme.Raised, ForeColor = E7Theme.Text,
         };
         _comboGearScanHeroFilter.Items.AddRange(new object[]
         {
@@ -125,7 +162,7 @@ public partial class MainForm
         {
             Text = "保留原始抓包用于排错（可能含账号隐私）",
             Checked = false,
-            Location = new Point(24, 154),
+            Location = new Point(450, 207), ForeColor = E7Theme.Muted,
             Size = new Size(340, 34),
         };
 
@@ -134,7 +171,7 @@ public partial class MainForm
             Text = "开始扫描",
             Font = new Font("Microsoft YaHei UI", 9.75F, FontStyle.Bold),
             Anchor = AnchorStyles.Top | AnchorStyles.Right,
-            Location = new Point(512, 164),
+            Location = new Point(512, 207),
             Size = new Size(104, 34),
             Radius = 6,
             Type = AntdUI.TTypeMini.Primary,
@@ -144,12 +181,12 @@ public partial class MainForm
         {
             Text = "停止并解析",
             Anchor = AnchorStyles.Top | AnchorStyles.Right,
-            Location = new Point(624, 164),
+            Location = new Point(624, 207),
             Size = new Size(112, 34),
             Radius = 6,
             Enabled = false,
             BorderWidth = 1,
-            DefaultBack = Color.White,
+            DefaultBack = E7Theme.Raised,
             DefaultBorderColor = AdviceGiveUpColor,
             ForeColor = AdviceGiveUpColor,
         };
@@ -158,20 +195,20 @@ public partial class MainForm
         {
             Text = "导入抓包/数据",
             Anchor = AnchorStyles.Top | AnchorStyles.Right,
-            Location = new Point(744, 164),
+            Location = new Point(744, 207),
             Size = new Size(124, 34),
             Radius = 6,
             BorderWidth = 1,
-            DefaultBack = Color.White,
-            DefaultBorderColor = AccentColor,
-            ForeColor = AccentColor,
+            DefaultBack = E7Theme.Raised,
+            DefaultBorderColor = E7Theme.Gold,
+            ForeColor = E7Theme.Amber,
         };
         _btnGearScanImport.Click += btnGearScanImport_Click;
         _btnGearScanExport = new AntdUI.Button
         {
             Text = "导出 gear.txt",
             Anchor = AnchorStyles.Top | AnchorStyles.Right,
-            Location = new Point(876, 164),
+            Location = new Point(876, 207),
             Size = new Size(120, 34),
             Radius = 6,
             Enabled = false,
@@ -185,7 +222,7 @@ public partial class MainForm
         controlCard.Resize += (_, _) =>
         {
             hint.Width = Math.Max(ScalePixel(360), controlCard.ClientSize.Width - ScalePixel(48));
-            privacy.Width = hint.Width;
+            steps.Width = Math.Max(ScalePixel(540), controlCard.ClientSize.Width - ScalePixel(40));
             _btnGearScanExport.Left = controlCard.ClientSize.Width - ScalePixel(142);
             _btnGearScanImport.Left = _btnGearScanExport.Left - ScalePixel(132);
             _btnGearScanStop.Left = _btnGearScanImport.Left - ScalePixel(120);
@@ -193,25 +230,24 @@ public partial class MainForm
         };
         controlCard.Controls.AddRange(new Control[]
         {
-            title, hint, privacy, enhanceLabel, _comboGearScanMinimumEnhance,
+            title, hint, portPill, steps, enhanceLabel, _comboGearScanMinimumEnhance,
             heroFilterLabel, _comboGearScanHeroFilter,
             _chkGearScanKeepCapture,
             _btnGearScanStart, _btnGearScanStop, _btnGearScanImport, _btnGearScanExport,
         });
 
-        var logCard = new Panel
+        var logCard = new E7CardPanel
         {
             Dock = DockStyle.Fill,
-            BackColor = Color.White,
             Padding = new Padding(18),
             Margin = Padding.Empty,
         };
-        var logHeader = new Panel { Dock = DockStyle.Top, Height = 42 };
+        var logHeader = new Panel { Dock = DockStyle.Top, Height = 42, BackColor = E7Theme.Surface };
         var logTitle = new Label
         {
             Text = "扫描日志",
             Font = new Font("Microsoft YaHei UI", 11F, FontStyle.Bold),
-            ForeColor = TextDarkColor,
+            ForeColor = E7Theme.Text, BackColor = Color.Transparent,
             Dock = DockStyle.Left,
             Width = 88,
             TextAlign = ContentAlignment.MiddleLeft,
@@ -227,7 +263,7 @@ public partial class MainForm
         _lblGearScanStats = new Label
         {
             Text = "装备 0 · 英雄 0",
-            ForeColor = Color.FromArgb(95, 99, 104),
+            ForeColor = E7Theme.Muted, BackColor = Color.Transparent,
             Anchor = AnchorStyles.Top | AnchorStyles.Right,
             Location = new Point(650, 0),
             Size = new Size(220, 42),
@@ -241,8 +277,8 @@ public partial class MainForm
             Size = new Size(88, 34),
             Radius = 6,
             BorderWidth = 1,
-            DefaultBack = Color.White,
-            DefaultBorderColor = Color.FromArgb(218, 220, 224),
+            DefaultBack = E7Theme.Raised, ForeColor = E7Theme.Text,
+            DefaultBorderColor = Color.FromArgb(70, E7Theme.Gold),
         };
         _btnGearScanClearLog.Click += (_, _) => _gearScanLog.Clear();
         _btnGearScanAnalyze = new AntdUI.Button
@@ -279,10 +315,10 @@ public partial class MainForm
         {
             Dock = DockStyle.Fill,
             ReadOnly = true,
-            BackColor = Color.FromArgb(248, 249, 250),
-            ForeColor = TextDarkColor,
-            BorderStyle = BorderStyle.FixedSingle,
-            Font = new Font("Microsoft YaHei UI", 9.5F),
+            BackColor = Color.FromArgb(10, 15, 26),
+            ForeColor = E7Theme.Text,
+            BorderStyle = BorderStyle.None,
+            Font = new Font("Cascadia Mono", 9.25F),
             DetectUrls = false,
             WordWrap = true,
             ScrollBars = RichTextBoxScrollBars.Vertical,
@@ -291,7 +327,20 @@ public partial class MainForm
         logCard.Controls.Add(logHeader);
         host.Controls.Add(controlCard, 0, 0);
         host.Controls.Add(logCard, 0, 1);
+        UpdateGearScanWizardStep(0);
         return host;
+    }
+
+    private void UpdateGearScanWizardStep(int activeStep)
+    {
+        for (var i = 0; i < _gearScanSteps.Count; i++)
+        {
+            var active = i == activeStep;
+            _gearScanSteps[i].BackColor = active ? Color.FromArgb(27, 38, 57) : E7Theme.Surface;
+            _gearScanStepNumbers[i].BackColor = active ? E7Theme.Amber : E7Theme.Gold;
+            _gearScanStepNumbers[i].ForeColor = E7Theme.Background;
+            _gearScanSteps[i].Invalidate();
+        }
     }
 
     private async void btnGearScanStart_Click(object? sender, EventArgs e)
@@ -313,11 +362,13 @@ public partial class MainForm
         _gearScanCancellation?.Dispose();
         _gearScanCancellation = new CancellationTokenSource();
         _gearScanCapture = new GearScanCapture();
+        UpdateGearScanWizardStep(0);
         SetGearScanUi(running: true, processing: true, state: "正在请求管理员权限…", AdviceGambleColor);
         AppendGearScanLog("正在启动 Windows Packet Monitor；请在 UAC 窗口中允许。", TextDarkColor);
         try
         {
             await _gearScanCapture.StartAsync(_gearScanCancellation.Token);
+            UpdateGearScanWizardStep(1);
             SetGearScanUi(running: true, processing: false, state: "扫描中", AdviceContinueColor);
             AppendGearScanLog("扫描已开始。现在启动第七史诗并进入大厅；如需仓库装备，再打开装备仓库一次。", AdviceContinueColor);
             UpdateStatus("装备扫描中：请启动游戏并进入大厅");
@@ -349,6 +400,7 @@ public partial class MainForm
         var keepDiagnostics = _chkGearScanKeepCapture.Checked;
         var succeeded = false;
         SetGearScanUi(running: true, processing: true, state: "停止并读取抓包…", AdviceGambleColor);
+        UpdateGearScanWizardStep(2);
         AppendGearScanLog("正在停止抓包并提取目标端口数据…", TextDarkColor);
         try
         {
@@ -375,12 +427,14 @@ public partial class MainForm
                 $"（{GetGearScanHeroFilterText(_activeGearScanHeroFilter)}）{levelZero}{inferredLevel}。",
                 AdviceContinueColor);
             SetGearScanUi(running: false, processing: false, state: "可导出", AdviceContinueColor);
+            UpdateGearScanWizardStep(2);
             UpdateStatus($"装备扫描完成：{_gearScanResult.ItemCount} 件装备，可导出 gear.txt");
         }
         catch (OperationCanceledException)
         {
             AppendGearScanLog("扫描处理已取消。", AdviceGambleColor);
             SetGearScanUi(running: false, processing: false, state: "已取消", AdviceNoneColor);
+            UpdateGearScanWizardStep(0);
         }
         catch (Exception ex)
         {
@@ -390,6 +444,7 @@ public partial class MainForm
                 : "原始抓包将按默认隐私设置删除；如需排错，请勾选“保留原始抓包”后重试。", AdviceGambleColor);
             WriteDebugLog("装备扫描处理失败：" + ex);
             SetGearScanUi(running: false, processing: false, state: "扫描失败", AdviceGiveUpColor);
+            UpdateGearScanWizardStep(0);
             UpdateStatus("装备扫描失败：" + ex.Message);
         }
         finally
@@ -512,6 +567,7 @@ public partial class MainForm
         var fileName = Path.GetFileName(filePath);
         AppendGearScanLog($"开始离线导入 [{fileName}]…", TextDarkColor);
         SetGearScanUi(running: false, processing: true, state: "离线导入中…", stateColor: AccentColor);
+        UpdateGearScanWizardStep(2);
 
         var minEnhance = GetGearScanMinimumEnhance();
         var heroFilter = GetGearScanHeroFilter();
@@ -547,6 +603,7 @@ public partial class MainForm
                 $"（{GetGearScanHeroFilterText(heroFilter)}）{levelZero}{inferredLevel}。",
                 AdviceContinueColor);
             SetGearScanUi(running: false, processing: false, state: "可导出", AdviceContinueColor);
+            UpdateGearScanWizardStep(2);
             UpdateStatus($"离线导入完成：{_gearScanResult.ItemCount} 件装备，可重新导出 gear.txt");
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested)
@@ -558,6 +615,7 @@ public partial class MainForm
             AppendGearScanLog("离线导入失败：" + ex.Message, AdviceGiveUpColor);
             WriteDebugLog("离线导入失败：" + ex);
             SetGearScanUi(running: false, processing: false, state: "导入失败", AdviceGiveUpColor);
+            UpdateGearScanWizardStep(0);
             UpdateStatus("离线导入失败：" + ex.Message);
         }
         finally

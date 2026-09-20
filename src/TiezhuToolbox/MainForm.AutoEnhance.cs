@@ -36,8 +36,8 @@ public partial class MainForm
         var host = new TableLayoutPanel
         {
             Dock = DockStyle.Fill,
-            BackColor = Color.FromArgb(245, 246, 248),
-            Padding = new Padding(24),
+            BackColor = E7Theme.Background,
+            Padding = new Padding(18),
             ColumnCount = 1,
             RowCount = 3,
         };
@@ -49,7 +49,7 @@ public partial class MainForm
         var controlCard = new Panel
         {
             Dock = DockStyle.Fill,
-            BackColor = Color.White,
+            BackColor = E7Theme.Surface,
             Padding = new Padding(22),
             Margin = new Padding(0, 0, 0, 14),
         };
@@ -58,14 +58,14 @@ public partial class MainForm
         {
             Text = "自动强化",
             Font = new Font("Microsoft YaHei UI", 17F, FontStyle.Bold),
-            ForeColor = TextDarkColor,
+            ForeColor = E7Theme.Text,
             Location = new Point(22, 18),
             AutoSize = true,
         };
         var hint = new Label
         {
             Text = "请先在游戏中打开背包装备列表并选中第一件装备。程序会用标题和按钮图片确认位置，无法确认时立即停止。",
-            ForeColor = Color.FromArgb(95, 99, 104),
+            ForeColor = E7Theme.Muted,
             Location = new Point(24, 57),
             Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right,
             Size = new Size(720, 24),
@@ -74,7 +74,7 @@ public partial class MainForm
         var warning = new Label
         {
             Text = "注意：淘汰装备会按设置出售或分解；符合保留条件时按设置停止，或返回背包继续下一件。",
-            ForeColor = AdviceGiveUpColor,
+            ForeColor = E7Theme.Red,
             Font = new Font("Microsoft YaHei UI", 9.75F, FontStyle.Bold),
             Location = new Point(24, 83),
             Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right,
@@ -85,7 +85,7 @@ public partial class MainForm
         _lblAutoDevice = new Label
         {
             Text = "设备：跟随顶部设备选择",
-            ForeColor = TextDarkColor,
+            ForeColor = E7Theme.Text,
             Location = new Point(24, 123),
             Size = new Size(300, 34),
             TextAlign = ContentAlignment.MiddleLeft,
@@ -112,9 +112,9 @@ public partial class MainForm
             Radius = 6,
             Enabled = false,
             BorderWidth = 1,
-            DefaultBack = Color.White,
-            DefaultBorderColor = AdviceGiveUpColor,
-            ForeColor = AdviceGiveUpColor,
+            DefaultBack = E7Theme.Raised,
+            DefaultBorderColor = E7Theme.Red,
+            ForeColor = E7Theme.Red,
         };
         _btnAutoStop.Click += (_, _) =>
         {
@@ -140,7 +140,7 @@ public partial class MainForm
         var logCard = new Panel
         {
             Dock = DockStyle.Fill,
-            BackColor = Color.White,
+            BackColor = E7Theme.Surface,
             Padding = new Padding(18),
             Margin = Padding.Empty,
         };
@@ -149,7 +149,7 @@ public partial class MainForm
         {
             Text = "过程日志",
             Font = new Font("Microsoft YaHei UI", 11F, FontStyle.Bold),
-            ForeColor = TextDarkColor,
+            ForeColor = E7Theme.Text,
             Dock = DockStyle.Left,
             Width = 88,
             TextAlign = ContentAlignment.MiddleLeft,
@@ -157,7 +157,7 @@ public partial class MainForm
         _lblAutoState = new Label
         {
             Text = "未开始",
-            ForeColor = AdviceNoneColor,
+            ForeColor = E7Theme.Muted,
             TextAlign = ContentAlignment.MiddleLeft,
         };
         _autoStatusBadge = CreateStatusBadge(_lblAutoState, 126);
@@ -165,7 +165,7 @@ public partial class MainForm
         _lblAutoStats = new Label
         {
             Text = "已处理 0 · 强化装备 0 · 出售 0 · 分解 0",
-            ForeColor = Color.FromArgb(95, 99, 104),
+            ForeColor = E7Theme.Muted,
             Anchor = AnchorStyles.Top | AnchorStyles.Right,
             Location = new Point(620, 0),
             Size = new Size(300, 42),
@@ -179,8 +179,9 @@ public partial class MainForm
             Size = new Size(88, 34),
             Radius = 6,
             BorderWidth = 1,
-            DefaultBack = Color.White,
-            DefaultBorderColor = Color.FromArgb(218, 220, 224),
+            DefaultBack = E7Theme.Raised,
+            DefaultBorderColor = Color.FromArgb(70, E7Theme.Gold),
+            ForeColor = E7Theme.Gold,
         };
         _btnAutoClearLog.Click += (_, _) => _autoLog.Clear();
         logHeader.Resize += (_, _) =>
@@ -196,10 +197,10 @@ public partial class MainForm
         {
             Dock = DockStyle.Fill,
             ReadOnly = true,
-            BackColor = Color.FromArgb(248, 249, 250),
-            ForeColor = TextDarkColor,
-            BorderStyle = BorderStyle.FixedSingle,
-            Font = new Font("Microsoft YaHei UI", 9.5F),
+            BackColor = Color.FromArgb(9, 14, 24),
+            ForeColor = E7Theme.Muted,
+            BorderStyle = BorderStyle.None,
+            Font = new Font("Consolas", 9.5F),
             DetectUrls = false,
             WordWrap = true,
             ScrollBars = RichTextBoxScrollBars.Vertical,
@@ -208,15 +209,16 @@ public partial class MainForm
         logCard.Controls.Add(logHeader);
 
         var metricGrid = CreateMetricGrid(4);
-        _cardProcessed = new MetricCard("总处理量", Color.FromArgb(31, 31, 31));
+        _cardProcessed = new MetricCard("总处理量", Color.FromArgb(59, 130, 246));
         _cardEnhanced = new MetricCard("强化保留", Color.FromArgb(82, 196, 26));
         _cardSold = new MetricCard("自动出售", Color.FromArgb(250, 140, 22));
-        _cardExtracted = new MetricCard("自动分解", Color.FromArgb(114, 46, 209)) { Margin = Padding.Empty };
+        _cardExtracted = new MetricCard("自动分解", Color.FromArgb(168, 85, 247)) { Margin = Padding.Empty };
         metricGrid.Controls.Add(_cardProcessed, 0, 0);
         metricGrid.Controls.Add(_cardEnhanced, 1, 0);
         metricGrid.Controls.Add(_cardSold, 2, 0);
         metricGrid.Controls.Add(_cardExtracted, 3, 0);
         UpdateAutoMetrics(0, 0, 0, 0);
+        SetAutomationCardsActive(false);
 
         host.Controls.Add(controlCard, 0, 0);
         host.Controls.Add(metricGrid, 0, 1);
@@ -241,7 +243,7 @@ public partial class MainForm
 
         var disposalMethod = GetSelectedDisposalMethod();
         var disposalName = disposalMethod == EquipmentDisposalMethod.Sell ? "出售" : "分解";
-        var confirmation = MessageBox.Show(
+        var confirmation = E7Notifications.Show(
             this,
             $"自动强化会永久{disposalName}不符合当前强化建议的装备。\r\n\r\n" +
             "开始前请确认：\r\n" +
@@ -274,6 +276,7 @@ public partial class MainForm
         _chkConversionPreferProfileScore.Enabled = false;
         _lblAutoDevice.Text = $"设备：{device.Serial}";
         UpdateStatusBadge(_autoStatusBadge, _lblAutoState, "运行中", AutomationBadgeState.Running);
+        SetAutomationCardsActive(true);
         ApplyRecognitionAvailability(showHotKeySuccess: false);
 
         var options = AutoEnhancementOptions.CreateDefault(
@@ -333,6 +336,7 @@ public partial class MainForm
             _autoEnhanceCancellation = null;
             if (!IsDisposed)
             {
+                SetAutomationCardsActive(false);
                 _btnAutoStart.Enabled = true;
                 _btnStarForgeStart.Enabled = true;
                 _btnAutoStop.Enabled = false;
@@ -397,6 +401,14 @@ public partial class MainForm
         _cardExtracted?.SetValue(extracted.ToString());
     }
 
+    private void SetAutomationCardsActive(bool active)
+    {
+        _cardProcessed?.SetActive(active);
+        _cardEnhanced?.SetActive(active);
+        _cardSold?.SetActive(active);
+        _cardExtracted?.SetActive(active);
+    }
+
     private void AppendAutoLog(AutoEnhancementLogLevel level, string message)
     {
         if (_autoLog == null || _autoLog.IsDisposed)
@@ -428,8 +440,12 @@ public partial class MainForm
 
         _autoLog.SelectionStart = _autoLog.TextLength;
         _autoLog.SelectionLength = 0;
+        _autoLog.SelectionColor = E7Theme.Muted;
+        _autoLog.AppendText($"[{DateTime.Now:HH:mm:ss.fff}] ");
         _autoLog.SelectionColor = color;
-        _autoLog.AppendText($"[{DateTime.Now:HH:mm:ss.fff}] [{label}] {message}{Environment.NewLine}");
+        _autoLog.AppendText($"[{label}]");
+        _autoLog.SelectionColor = E7Theme.Text;
+        _autoLog.AppendText($" {message}{Environment.NewLine}");
         _autoLog.SelectionColor = _autoLog.ForeColor;
         _autoLog.ScrollToCaret();
 

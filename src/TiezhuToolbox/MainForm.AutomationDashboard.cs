@@ -18,12 +18,15 @@ public partial class MainForm
         private readonly Label _title;
         private readonly Label _value;
         private readonly Label _detail;
+        private readonly System.Windows.Forms.Timer _pulseTimer;
+        private bool _active;
+        private int _pulse;
 
         public MetricCard(string title, Color valueColor)
         {
             DoubleBuffered = true;
             Dock = DockStyle.Fill;
-            BackColor = Color.FromArgb(249, 250, 251);
+            BackColor = E7Theme.Surface;
             Padding = new Padding(14, 9, 14, 8);
             Margin = new Padding(0, 0, 10, 0);
 
@@ -33,16 +36,16 @@ public partial class MainForm
                 Height = 19,
                 Text = title,
                 Font = new Font("Microsoft YaHei UI", 9F),
-                ForeColor = Color.FromArgb(102, 112, 133),
-                BackColor = Color.FromArgb(249, 250, 251),
+                ForeColor = E7Theme.Muted,
+                BackColor = E7Theme.Surface,
             };
             _detail = new Label
             {
                 Dock = DockStyle.Bottom,
                 Height = 18,
                 Font = new Font("Microsoft YaHei UI", 8.5F),
-                ForeColor = Color.FromArgb(102, 112, 133),
-                BackColor = Color.FromArgb(249, 250, 251),
+                ForeColor = E7Theme.Muted,
+                BackColor = E7Theme.Surface,
             };
             _value = new Label
             {
@@ -51,11 +54,13 @@ public partial class MainForm
                 Font = new Font("Microsoft YaHei UI", 19F, FontStyle.Bold),
                 ForeColor = valueColor,
                 TextAlign = ContentAlignment.MiddleLeft,
-                BackColor = Color.FromArgb(249, 250, 251),
+                BackColor = E7Theme.Surface,
             };
             Controls.Add(_value);
             Controls.Add(_detail);
             Controls.Add(_title);
+            _pulseTimer = new System.Windows.Forms.Timer { Interval = 70 };
+            _pulseTimer.Tick += (_, _) => { _pulse = (_pulse + 1) % 90; Invalidate(); };
         }
 
         public void SetValue(string value, string detail = "")
@@ -67,6 +72,13 @@ public partial class MainForm
 
         public void SetValueColor(Color color) => _value.ForeColor = color;
 
+        public void SetActive(bool active)
+        {
+            _active = active;
+            if (active) _pulseTimer.Start(); else _pulseTimer.Stop();
+            Invalidate();
+        }
+
         protected override void OnPaintBackground(PaintEventArgs e)
         {
             base.OnPaintBackground(e);
@@ -75,8 +87,17 @@ public partial class MainForm
             bounds.Width--;
             bounds.Height--;
             using var path = GetRoundedRectPath(bounds, Math.Max(4, DeviceDpi * 6 / 96));
-            using var border = new Pen(Color.FromArgb(234, 236, 240));
+            var glow = _active ? 22 + (int)(Math.Abs(Math.Sin(_pulse / 14D)) * 28) : 0;
+            using var fill = new SolidBrush(Color.FromArgb(18 + glow / 4, 29 + glow / 5, 47 + glow / 3));
+            e.Graphics.FillPath(fill, path);
+            using var border = new Pen(_active ? Color.FromArgb(90 + glow, 110, 231, 183) : Color.FromArgb(70, E7Theme.Gold), _active ? 1.5F : 1F);
             e.Graphics.DrawPath(border, path);
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing) _pulseTimer.Dispose();
+            base.Dispose(disposing);
         }
     }
 
@@ -154,15 +175,15 @@ public partial class MainForm
         var (dot, foreground, background, border, style) = state switch
         {
             AutomationBadgeState.Running =>
-                (Color.FromArgb(82, 196, 26), Color.FromArgb(22, 119, 255), Color.FromArgb(240, 247, 255), Color.FromArgb(186, 224, 255), FontStyle.Bold),
+                (E7Theme.Green, E7Theme.Green, Color.FromArgb(28, 54, 52), Color.FromArgb(75, 150, 126), FontStyle.Bold),
             AutomationBadgeState.Success =>
-                (Color.FromArgb(56, 158, 13), Color.FromArgb(56, 158, 13), Color.FromArgb(246, 255, 237), Color.FromArgb(183, 235, 143), FontStyle.Bold),
+                (E7Theme.Green, E7Theme.Green, Color.FromArgb(24, 49, 46), Color.FromArgb(75, 150, 126), FontStyle.Bold),
             AutomationBadgeState.Warning =>
-                (Color.FromArgb(250, 140, 22), Color.FromArgb(212, 107, 8), Color.FromArgb(255, 247, 230), Color.FromArgb(255, 213, 145), FontStyle.Bold),
+                (E7Theme.Amber, E7Theme.Amber, Color.FromArgb(62, 47, 25), Color.FromArgb(168, 121, 44), FontStyle.Bold),
             AutomationBadgeState.Error =>
-                (Color.FromArgb(250, 84, 28), Color.FromArgb(207, 19, 34), Color.FromArgb(255, 242, 240), Color.FromArgb(255, 204, 199), FontStyle.Bold),
+                (E7Theme.Red, E7Theme.Red, Color.FromArgb(62, 28, 34), Color.FromArgb(170, 68, 76), FontStyle.Bold),
             _ =>
-                (Color.FromArgb(191, 191, 191), Color.FromArgb(102, 112, 133), Color.FromArgb(248, 249, 250), Color.FromArgb(234, 236, 240), FontStyle.Regular),
+                (Color.FromArgb(120, 130, 148), E7Theme.Muted, E7Theme.Raised, Color.FromArgb(70, E7Theme.Gold), FontStyle.Regular),
         };
         badge.IndicatorColor = dot;
         badge.BadgeBackColor = background;

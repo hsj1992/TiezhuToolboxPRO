@@ -43,11 +43,11 @@ public partial class MainForm
             equipTable.RowStyles.RemoveAt(equipTable.RowStyles.Count - 1);
         equipTable.RowCount = 8;
 
-        _mainTabs = new AntdUI.Tabs
+        _mainTabs = new E7NavigationTabs
         {
             Dock = DockStyle.Fill,
             Type = AntdUI.TabType.Line,
-            Gap = 28,
+            Gap = 16,
             Padding = new Padding(0),
         };
         _equipmentTab = new AntdUI.TabPage { Text = "装备强化", BackColor = Color.White };
@@ -60,7 +60,7 @@ public partial class MainForm
 
         _equipmentTab.Controls.Add(mainTable);
         _equipmentTab.Controls.Add(pnlScreenshot);
-        _equipmentTab.Controls.Add(topPanel);
+        Controls.Add(topPanel);
         lblCurrentDevice = CreateToolbarCaption("lblCurrentDevice", "当前设备");
         lblAdbAddress = CreateToolbarCaption("lblAdbAddress", "ADB 地址");
         topPanel.Controls.Add(lblCurrentDevice);
@@ -115,6 +115,7 @@ public partial class MainForm
         Controls.Add(_mainTabs);
         Controls.SetChildIndex(_mainTabs, 0);
         Controls.SetChildIndex(statusStrip, 1);
+        Controls.SetChildIndex(topPanel, 2);
 
         LoadSettingsIntoControls();
         RefreshGearAnalysisOptionsLabel();
@@ -150,7 +151,7 @@ public partial class MainForm
 
     private void LayoutTopToolbar()
     {
-        topPanel.Height = ScalePixel(80);
+        topPanel.Height = ScalePixel(72);
         var margin = ScalePixel(12);
         var gap = ScalePixel(8);
         var right = topPanel.ClientSize.Width - margin;
@@ -177,6 +178,175 @@ public partial class MainForm
     }
 
     private Control CreateSettingsContent()
+    {
+        var host = new Panel
+        {
+            Name = "settingsDashboardHost", Dock = DockStyle.Fill, AutoScroll = true,
+            BackColor = E7Theme.Background, Padding = new Padding(20),
+        };
+        var grid = new FlowLayoutPanel
+        {
+            Name = "settingsCardGrid", Location = new Point(20, 20), AutoSize = true,
+            AutoSizeMode = AutoSizeMode.GrowAndShrink, WrapContents = true,
+            FlowDirection = FlowDirection.LeftToRight, BackColor = Color.Transparent, Margin = Padding.Empty,
+        };
+
+        var strategyCard = CreateSettingsCard("settingsStrategyCard", "强化阶梯与阈值",
+            "85级左/右件每跳 +6，88/90级每跳 +7。", 204);
+        thresholdPanel.Dock = DockStyle.None;
+        thresholdPanel.Location = new Point(18, 78);
+        thresholdPanel.Size = new Size(520, 40);
+        thresholdPanel.AutoSize = false;
+        thresholdPanel.WrapContents = false;
+        thresholdPanel.BackColor = Color.Transparent;
+        thresholdPanel.Margin = Padding.Empty;
+        numLeftThreshold.Size = new Size(78, 34);
+        numRightThreshold.Size = new Size(78, 34);
+        numLevel88Threshold.Size = new Size(78, 34);
+        foreach (var label in new[] { lblThresholdGroup, lblThLeft, lblThRight, lblTh88 })
+        {
+            ConfigureSettingsRowLabel(label);
+            label.ForeColor = E7Theme.Muted;
+            label.BackColor = Color.Transparent;
+        }
+        StyleDarkInput(numLeftThreshold); StyleDarkInput(numRightThreshold); StyleDarkInput(numLevel88Threshold);
+        strategyCard.Controls.Add(thresholdPanel);
+        strategyCard.Controls.Add(CreateSettingsNote("分数只统计副属性；右三固定攻击、生命、防御主属性会直接排除。", 18, 132, 510));
+
+        var automationCard = CreateSettingsCard("settingsAutomationCard", "自动化处置规则",
+            "控制处理方式、上限、用途门槛与速度策略。", 326);
+        var automationPanel = new FlowLayoutPanel
+        {
+            Location = new Point(18, 72), Size = new Size(520, 40), WrapContents = false,
+            BackColor = Color.Transparent, Margin = Padding.Empty,
+        };
+        automationPanel.Controls.Add(CreateSettingsInlineLabel("处理方式", 68));
+        _comboAutoDisposalMethod = new AntdUI.Select { List = true, ReadOnly = false, Size = new Size(82, 34), Radius = 6, Margin = new Padding(0, 0, 14, 0), ColorScheme = AntdUI.TAMode.Dark, BackColor = E7Theme.Raised, ForeColor = E7Theme.Text };
+        _comboAutoDisposalMethod.Items.AddRange(new object[] { "出售", "分解" });
+        _comboAutoDisposalMethod.SelectedIndexChanged += (_, _) => SaveSettingsFromControls();
+        automationPanel.Controls.Add(_comboAutoDisposalMethod);
+        automationPanel.Controls.Add(CreateSettingsInlineLabel("最多", 42));
+        _numAutoMaxEquipment = new AntdUI.InputNumber { Size = new Size(72, 34), Minimum = 1, Maximum = 999, Value = 50, Radius = 6, Margin = Padding.Empty };
+        StyleDarkInput(_numAutoMaxEquipment);
+        _numAutoMaxEquipment.ValueChanged += (_, _) => SaveSettingsFromControls();
+        automationPanel.Controls.Add(_numAutoMaxEquipment);
+        automationPanel.Controls.Add(CreateSettingsInlineLabel("件  匹配度", 76));
+        _numHeroMatchThreshold = new AntdUI.InputNumber { Size = new Size(70, 34), Minimum = 0, Maximum = 100, Value = 70, Radius = 6, Margin = Padding.Empty };
+        StyleDarkInput(_numHeroMatchThreshold);
+        _numHeroMatchThreshold.ValueChanged += (_, _) => { SaveSettingsFromControls(); UpdateAdvice(); };
+        automationPanel.Controls.Add(_numHeroMatchThreshold);
+        automationPanel.Controls.Add(CreateSettingsInlineLabel("%", 22));
+        automationCard.Controls.Add(automationPanel);
+
+        _chkHeroicOnlyGambleSpeed = CreateSettingsCheckbox("紫装只赌速度（速度不达标立即处理）", 18, 120, 500);
+        _chkHeroicOnlyGambleSpeed.CheckedChanged += (_, _) => { SaveSettingsFromControls(); RefreshEquipmentEvaluation(); };
+        _chkSpeedSetRequiresSpeed = CreateSettingsCheckbox("速度套必须带速度（鞋子检查主属性）", 18, 157, 500, true);
+        _chkSpeedSetRequiresSpeed.CheckedChanged += (_, _) => { SaveSettingsFromControls(); RefreshEquipmentEvaluation(); };
+        _chkCriticalNecklaceMainStatRule = CreateSettingsCheckbox("按百里类别筛选项链主属性（保留速度散件）", 18, 194, 500, true);
+        _chkCriticalNecklaceMainStatRule.CheckedChanged += (_, _) => { SaveSettingsFromControls(); RefreshEquipmentEvaluation(); };
+        toolTip.SetToolTip(_chkCriticalNecklaceMainStatRule, "按0809类别表筛选用途；未覆盖组合沿用需求匹配，百里分数不作为保留门槛。");
+        _chkAutoStopOnValuableEquipment = CreateSettingsCheckbox("遇到符合保留条件的装备后停止", 18, 231, 500, true);
+        _chkAutoStopOnValuableEquipment.CheckedChanged += (_, _) => SaveSettingsFromControls();
+        _settingsRulesLabel = new Label
+        {
+            Name = "settingsRulesLabel",
+            Text = "红装赌速度；紫装只赌速度；速度套速度规则；暴击项链规则；套装子类；右三主属性；强化分数；固定主属性；100%转换石。",
+            ForeColor = E7Theme.Muted, BackColor = Color.Transparent,
+            Location = new Point(18, 267), Size = new Size(500, 42),
+            AutoEllipsis = true,
+        };
+        automationCard.Controls.AddRange(new Control[] { _chkHeroicOnlyGambleSpeed, _chkSpeedSetRequiresSpeed, _chkCriticalNecklaceMainStatRule, _chkAutoStopOnValuableEquipment, _settingsRulesLabel });
+
+        var conversionCard = CreateSettingsCard("settingsConversionCard", "转换石模拟器",
+            "仅对 +15 四词条装备模拟上级转换石结果。", 204);
+        _chkSimulateConversionStone = CreateSettingsCheckbox("启用转换石模拟", 18, 76, 190);
+        _chkSimulateConversionStone.CheckedChanged += (_, _) => { SaveSettingsFromControls(); RefreshEquipmentEvaluation(); };
+        var percentLabel = new Label { Text = "满值比例", ForeColor = E7Theme.Muted, BackColor = Color.Transparent, Location = new Point(230, 76), Size = new Size(70, 34), TextAlign = ContentAlignment.MiddleLeft };
+        _numConversionStonePercent = new AntdUI.InputNumber { Location = new Point(302, 76), Size = new Size(78, 34), Minimum = 0, Maximum = 100, Value = 80, Radius = 6 };
+        StyleDarkInput(_numConversionStonePercent);
+        _numConversionStonePercent.ValueChanged += (_, _) => { SaveSettingsFromControls(); RefreshEquipmentEvaluation(); };
+        var percentUnit = new Label { Text = "%", ForeColor = E7Theme.Muted, BackColor = Color.Transparent, Location = new Point(384, 76), Size = new Size(28, 34), TextAlign = ContentAlignment.MiddleLeft };
+        _chkConversionPreferProfileScore = CreateSettingsCheckbox("按需求侧写加权分优先选择转换方向", 18, 122, 500);
+        _chkConversionPreferProfileScore.CheckedChanged += (_, _) => { SaveSettingsFromControls(); RefreshEquipmentEvaluation(); };
+        toolTip.SetToolTip(_numConversionStonePercent, "转换目标为上级转换石满值乘以此比例；不是成功率。");
+        conversionCard.Controls.AddRange(new Control[] { _chkSimulateConversionStone, percentLabel, _numConversionStonePercent, percentUnit, _chkConversionPreferProfileScore });
+
+        var recognitionCard = CreateSettingsCard("settingsRecognitionCard", "识别与全局热键",
+            "快捷键与持续识别仅在装备强化页生效。", 204);
+        recognitionSettingsPanel.Dock = DockStyle.None;
+        recognitionSettingsPanel.Location = new Point(18, 76);
+        recognitionSettingsPanel.Size = new Size(520, 40);
+        recognitionSettingsPanel.AutoSize = false;
+        recognitionSettingsPanel.WrapContents = false;
+        recognitionSettingsPanel.BackColor = Color.Transparent;
+        recognitionSettingsPanel.Margin = Padding.Empty;
+        comboRecognitionHotKey.Size = new Size(76, 34);
+        chkContinuousRecognition.Size = new Size(108, 34);
+        numRecognitionInterval.Size = new Size(80, 34);
+        foreach (var label in new[] { lblRecognitionGroup, lblRecognitionHotKey, lblRecognitionInterval, lblIntervalUnit })
+        {
+            ConfigureSettingsRowLabel(label); label.ForeColor = E7Theme.Muted; label.BackColor = Color.Transparent;
+        }
+        comboRecognitionHotKey.ColorScheme = AntdUI.TAMode.Dark; comboRecognitionHotKey.BackColor = E7Theme.Raised; comboRecognitionHotKey.ForeColor = E7Theme.Text;
+        chkContinuousRecognition.ForeColor = E7Theme.Text;
+        StyleDarkInput(numRecognitionInterval);
+        recognitionCard.Controls.Add(recognitionSettingsPanel);
+        recognitionCard.Controls.Add(CreateSettingsNote("持续识别会按设定间隔重新截取画面；切换页签后自动暂停。", 18, 132, 510));
+
+        var aboutCard = CreateSettingsCard("settingsAboutCard", "关于与版本更新",
+            "查看版本、项目主页，或恢复全部默认设置。", 204);
+        var versionLabel = new Label { Text = $"当前版本 {GitHubUpdateService.CurrentVersionText}", ForeColor = E7Theme.Text, BackColor = Color.Transparent, Location = new Point(18, 74), Size = new Size(150, 34), TextAlign = ContentAlignment.MiddleLeft };
+        _githubLink = new LinkLabel { Name = "githubRepositoryLink", Text = "GitHub 项目主页", LinkColor = E7Theme.Amber, ActiveLinkColor = E7Theme.Gold, BackColor = Color.Transparent, Location = new Point(174, 74), Size = new Size(130, 34), TextAlign = ContentAlignment.MiddleLeft, TabStop = true };
+        _githubLink.LinkClicked += (_, _) => OpenExternalUrl(GitHubUpdateService.RepositoryUrl);
+        _btnCheckUpdate = new AntdUI.Button { Name = "btnCheckUpdate", Text = "检查更新", Location = new Point(314, 74), Size = new Size(100, 34), Radius = 6, Type = AntdUI.TTypeMini.Primary };
+        _btnCheckUpdate.Click += async (_, _) => await CheckForUpdatesAsync();
+        var reset = new AntdUI.Button { Name = "btnResetSettings", Text = "恢复默认", Location = new Point(422, 74), Size = new Size(100, 34), Radius = 6, DefaultBack = E7Theme.Raised, ForeColor = E7Theme.Text, DefaultBorderColor = Color.FromArgb(70, E7Theme.Gold), BorderWidth = 1 };
+        reset.Click += (_, _) => ResetSettings();
+        _lblUpdateStatus = new Label { Name = "lblUpdateStatus", Text = "更新检查只访问 GitHub，不上传任何本地数据。", ForeColor = E7Theme.Muted, BackColor = Color.Transparent, Location = new Point(18, 124), Size = new Size(510, 32), TextAlign = ContentAlignment.MiddleLeft, AutoEllipsis = true };
+        aboutCard.Controls.AddRange(new Control[] { versionLabel, _githubLink, _btnCheckUpdate, reset, _lblUpdateStatus });
+
+        grid.Controls.AddRange(new Control[] { strategyCard, automationCard, conversionCard, recognitionCard, aboutCard });
+        host.Controls.Add(grid);
+        host.Resize += (_, _) => LayoutSettingsCards(host, grid);
+        LayoutSettingsCards(host, grid);
+        return host;
+    }
+
+    private static E7CardPanel CreateSettingsCard(string name, string title, string description, int height)
+    {
+        var card = new E7CardPanel { Name = name, Size = new Size(560, height), Margin = new Padding(0, 0, 14, 14), Padding = Padding.Empty };
+        card.Controls.Add(new Label { Text = description, ForeColor = E7Theme.Muted, BackColor = Color.Transparent, Location = new Point(18, 43), Size = new Size(520, 23), AutoEllipsis = true });
+        card.Controls.Add(new Label { Text = title, ForeColor = E7Theme.Text, BackColor = Color.Transparent, Font = new Font("Microsoft YaHei UI", 11F, FontStyle.Bold), Location = new Point(18, 14), Size = new Size(520, 27) });
+        return card;
+    }
+
+    private static AntdUI.Checkbox CreateSettingsCheckbox(string text, int left, int top, int width, bool isChecked = false)
+        => new() { Text = text, Checked = isChecked, Location = new Point(left, top), Size = new Size(width, 34), ForeColor = E7Theme.Text };
+
+    private static Label CreateSettingsInlineLabel(string text, int width)
+        => new() { Text = text, ForeColor = E7Theme.Muted, BackColor = Color.Transparent, Size = new Size(width, 34), TextAlign = ContentAlignment.MiddleLeft, Margin = Padding.Empty };
+
+    private static Label CreateSettingsNote(string text, int left, int top, int width)
+        => new() { Text = text, ForeColor = E7Theme.Muted, BackColor = Color.Transparent, Location = new Point(left, top), Size = new Size(width, 44), AutoEllipsis = true };
+
+    private static void StyleDarkInput(AntdUI.InputNumber input)
+    {
+        input.ColorScheme = AntdUI.TAMode.Dark; input.BackColor = E7Theme.Raised; input.ForeColor = E7Theme.Text; input.BorderColor = Color.FromArgb(90, E7Theme.Gold);
+    }
+
+    private void LayoutSettingsCards(Panel host, FlowLayoutPanel grid)
+    {
+        var available = Math.Max(ScalePixel(560), host.ClientSize.Width - ScalePixel(40));
+        var gap = ScalePixel(14);
+        var columns = available >= ScalePixel(980) ? 2 : 1;
+        var cardWidth = columns == 2 ? (available - gap) / 2 : available;
+        grid.SuspendLayout();
+        grid.Width = available;
+        foreach (Control card in grid.Controls) card.Width = cardWidth - (columns == 2 ? gap : 0);
+        grid.ResumeLayout(performLayout: true);
+    }
+
+    private Control CreateLegacySettingsContent()
     {
         var host = new Panel { Dock = DockStyle.Fill, AutoScroll = true, Padding = new Padding(24) };
         var card = new Panel
@@ -549,7 +719,7 @@ public partial class MainForm
 
             _lblUpdateStatus.ForeColor = AdviceGambleColor;
             _lblUpdateStatus.Text = $"发现新版本 {release.TagName}。";
-            var result = MessageBox.Show(
+            var result = E7Notifications.Show(
                 this,
                 $"发现新版本 {release.TagName}，当前版本为 {GitHubUpdateService.CurrentVersionText}。\r\n\r\n是否立即下载 Windows x64 更新包？",
                 "发现软件更新",
@@ -582,7 +752,7 @@ public partial class MainForm
         }
         catch (Exception ex)
         {
-            MessageBox.Show(this, $"无法打开链接：{ex.Message}", "打开链接失败",
+            E7Notifications.Show(this, $"无法打开链接：{ex.Message}", "打开链接失败",
                 MessageBoxButtons.OK, MessageBoxIcon.Error);
         }
     }
@@ -774,7 +944,7 @@ public partial class MainForm
         if (_settingsContent != null) _settingsContent.Visible = selected == _settingsTab;
 
         var isEquip = selected == _equipmentTab;
-        topPanel.Visible = isEquip;
+        topPanel.Visible = true;
         mainTable.Visible = isEquip;
         if (pnlScreenshot != null)
             pnlScreenshot.Visible = isEquip && btnToggleShot.Text == "收起截图";

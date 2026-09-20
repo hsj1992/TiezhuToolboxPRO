@@ -46,8 +46,8 @@ public partial class MainForm
             RowCount = 1,
             Margin = Padding.Empty,
             Padding = Padding.Empty,
-            BackColor = Color.FromArgb(232, 234, 237),
-            CellBorderStyle = TableLayoutPanelCellBorderStyle.Single,
+            BackColor = E7Theme.Background,
+            CellBorderStyle = TableLayoutPanelCellBorderStyle.None,
         };
         _demandRouteColumns.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50F));
         _demandRouteColumns.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50F));
@@ -103,7 +103,7 @@ public partial class MainForm
         flow.Dock = DockStyle.Top;
         flow.Margin = Padding.Empty;
         flow.Padding = new Padding(ScalePixel(8), ScalePixel(8), ScalePixel(8), ScalePixel(8));
-        flow.BackColor = Color.White;
+        flow.BackColor = E7Theme.Surface;
         var previousWidth = -1;
         flow.SizeChanged += (_, _) =>
         {
@@ -133,7 +133,7 @@ public partial class MainForm
             ColumnCount = 1, RowCount = 2,
             Margin = Padding.Empty,
             Padding = Padding.Empty,
-            BackColor = Color.White,
+            BackColor = E7Theme.Surface,
         };
         titleLabel = new Label
         {
@@ -141,7 +141,7 @@ public partial class MainForm
             AutoSize = true,
             Padding = new Padding(ScalePixel(10), ScalePixel(5), ScalePixel(6), ScalePixel(3)),
             Font = new Font("Microsoft YaHei UI", 9.5F, FontStyle.Bold),
-            ForeColor = TextDarkColor,
+            ForeColor = E7Theme.Gold,
             Text = title,
         };
         panel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
@@ -173,7 +173,7 @@ public partial class MainForm
             _originalRouteTitle.Text = $"{originalLabel}\r\n装备分数 {original.Score:0.##}";
             _conversionRouteTitle.Text = $"{conversionLabel}\r\n模拟目标 {simulation.Score:0.##}";
             _demandRouteDescription.Text =
-                $"蓝色百分比：左列为{originalLabel}，右列为{conversionLabel}；分别展示各自的套装子类匹配度。";
+                $"金色百分比：左列为{originalLabel}，右列为{conversionLabel}；分别展示各自的套装子类匹配度。";
             ShowDemandRecommendations(original, flowHeroes);
             ShowDemandRecommendations(simulation.EffectiveInfo, _conversionFlowHeroes);
         }
@@ -182,7 +182,7 @@ public partial class MainForm
             var evaluated = EquipmentEvaluationService.SelectEvaluatedInfo(info, simulation, advice);
             var route = showConversion ? conversionLabel : originalLabel;
             _originalRouteTitle.Text = $"{route}\r\n装备分数 {evaluated.Score:0.##}";
-            _demandRouteDescription.Text = $"蓝色百分比：{route}的子类匹配度（装备分数 {evaluated.Score:0.##}）";
+            _demandRouteDescription.Text = $"金色百分比：{route}的子类匹配度（装备分数 {evaluated.Score:0.##}）";
             ShowDemandRecommendations(evaluated, flowHeroes);
             ClearRecommendationFlow(_conversionFlowHeroes);
         }

@@ -59,8 +59,8 @@ partial class MainForm
     private Label lblShotTitle;
     private AntdUI.Button btnCollapseShot;
     private PictureBox pictureBox;
-    private StatusStrip statusStrip;
-    private ToolStripStatusLabel toolStripStatusLabel;
+    private Panel statusStrip;
+    private Label toolStripStatusLabel;
     private ToolTip toolTip;
 
     protected override void Dispose(bool disposing)
@@ -140,8 +140,8 @@ partial class MainForm
         this.lblShotTitle = new Label();
         this.btnCollapseShot = new AntdUI.Button();
         this.pictureBox = new PictureBox();
-        this.statusStrip = new StatusStrip();
-        this.toolStripStatusLabel = new ToolStripStatusLabel();
+        this.statusStrip = new Panel();
+        this.toolStripStatusLabel = new Label();
         this.toolTip = new ToolTip(this.components);
         this.topPanel.SuspendLayout();
         this.mainTable.SuspendLayout();
@@ -858,7 +858,8 @@ partial class MainForm
         //
         // statusStrip
         //
-        this.statusStrip.Items.AddRange(new ToolStripItem[] { this.toolStripStatusLabel });
+        this.statusStrip.Controls.Add(this.toolStripStatusLabel);
+        this.statusStrip.Dock = DockStyle.Bottom;
         this.statusStrip.Font = new Font("Microsoft YaHei UI", 9.75F);
         this.statusStrip.Location = new Point(0, 618);
         this.statusStrip.Name = "statusStrip";

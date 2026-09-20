@@ -54,6 +54,7 @@ public partial class MainForm : Form
         InitializeTabsAndSettings();
         InitializeDemandRouteColumns();
         InitializeEquipmentCompactLayout();
+        InitializeGlobalShell();
         DoubleBuffered = true;
     }
 
@@ -355,6 +356,7 @@ public partial class MainForm : Form
         ApplyAdbControlAvailability(busy);
         if (!busy)
             _isAdbBusy = false;
+        RefreshDeviceIndicator();
     }
 
     private void ApplyAdbControlAvailability(bool? overrideBusy = null)
@@ -375,6 +377,7 @@ public partial class MainForm : Form
     /// </summary>
     private async void btnCaptureRecognize_Click(object sender, EventArgs e)
     {
+        _mainTabs.SelectedIndex = 0;
         await CaptureAndRecognizeAsync();
     }
 
@@ -787,6 +790,7 @@ public partial class MainForm : Form
     /// <summary>展开/收起底部截图预览面板。</summary>
     private void btnToggleScreenshot_Click(object sender, EventArgs e)
     {
+        _mainTabs.SelectedIndex = 0;
         pnlScreenshot.Visible = !pnlScreenshot.Visible;
         btnToggleShot.Text = pnlScreenshot.Visible ? "收起截图" : "查看截图";
     }
@@ -820,14 +824,18 @@ public partial class MainForm : Form
         if (simulation.Applied)
             meta += " · 含转换模拟";
         lblMeta.Text = meta;
+        _levelBadge.Text = info.Level.ToString();
+        _enhanceBadge.Text = $"+{info.EnhanceLevel}";
+        lblEquipmentTitle.Text = string.IsNullOrEmpty(info.Quality) ? "装备信息" : info.Quality;
+        toolTip.SetToolTip(_levelBadge, meta);
 
         Color qualityColor;
         if (info.Quality.Contains("传说", StringComparison.Ordinal))
-            qualityColor = Color.FromArgb(192, 45, 30);
+            qualityColor = E7Theme.Red;
         else if (info.Quality.Contains("英雄", StringComparison.Ordinal))
-            qualityColor = Color.FromArgb(136, 48, 172);
+            qualityColor = E7Theme.Purple;
         else
-            qualityColor = TextDarkColor;
+            qualityColor = E7Theme.Text;
 
         lblEquipmentTitle.ForeColor = qualityColor;
         lblMeta.ForeColor = info.EnhanceLevel == 15
@@ -845,6 +853,10 @@ public partial class MainForm : Form
             lblScoreCaption.Text = simulation.Applied ? "模拟分数" : "装备分数";
         }
         lblMainStat.Text = $"主属性：{info.MainStatName} {info.MainStatValue}";
+        _scoreDelta.Text = $"模拟增量 {simulation.Score - original.Score:+0.##;-0.##;0}";
+        _scoreDelta.ForeColor = simulation.Score >= original.Score ? E7Theme.Green : E7Theme.Amber;
+        _scoreDelta.Visible = showScoreComparison;
+        equipTable.RowStyles[2].Height = ScalePixel(showScoreComparison ? 88 : 78);
 
         var subStatLines = new List<string>();
         foreach (var sub in info.SubStats)
@@ -859,6 +871,8 @@ public partial class MainForm : Form
         }
 
         listSubStats.Text = string.Join(Environment.NewLine, subStatLines);
+        _subStatView.SetStats(info.SubStats);
+        toolTip.SetToolTip(_subStatView, _subStatView.Text);
 
         var setDatabase = Modules.Recommend.DemandDatabase.Instance;
         var set = setDatabase.FindSet(info.SetName);
@@ -922,16 +936,17 @@ public partial class MainForm : Form
         var result = EvaluateAdvice(_lastInfo);
 
         lblAdviceBadge.Text = result.Text;
-        lblAdviceBadge.BackColor = result.Advice switch
+        lblAdviceBadge.ForeColor = result.Advice switch
         {
-            Modules.Recommend.EnhanceAdvice.Continue => AdviceContinueColor,
-            Modules.Recommend.EnhanceAdvice.Keep => AdviceContinueColor,
-            Modules.Recommend.EnhanceAdvice.GambleSpeed => AdviceGambleColor,
-            Modules.Recommend.EnhanceAdvice.Reforge => AdviceReforgeColor,
-            Modules.Recommend.EnhanceAdvice.GiveUp => AdviceGiveUpColor,
-            Modules.Recommend.EnhanceAdvice.GiveUpFixedMain => AdviceGiveUpColor,
-            _ => AdviceNoneColor,
+            Modules.Recommend.EnhanceAdvice.Continue => E7Theme.Green,
+            Modules.Recommend.EnhanceAdvice.Keep => E7Theme.Green,
+            Modules.Recommend.EnhanceAdvice.GambleSpeed => E7Theme.Amber,
+            Modules.Recommend.EnhanceAdvice.Reforge => E7Theme.Purple,
+            Modules.Recommend.EnhanceAdvice.GiveUp => E7Theme.Red,
+            Modules.Recommend.EnhanceAdvice.GiveUpFixedMain => E7Theme.Red,
+            _ => E7Theme.Muted,
         };
+        lblAdviceBadge.BackColor = E7Theme.Raised;
         lblAdviceDetail.Text = FormatEquipmentExplanation(result.Detail);
         toolTip.SetToolTip(lblAdviceDetail, result.Detail);
         toolTip.SetToolTip(lblAdviceBadge, result.Detail);
@@ -1006,19 +1021,18 @@ public partial class MainForm : Form
         foreach (var rec in recommendations)
         {
             var visibleHeroes = rec.Heroes.Take(3).ToList();
-            var heroRowHeight = ScalePixel(56);
+            var heroRowHeight = ScalePixel(74);
             var profileHeaderHeight = ScalePixel(78);
             var heroesTitleHeight = ScalePixel(22);
             var footerHeight = rec.Heroes.Count > visibleHeroes.Count ? ScalePixel(20) : 0;
             var cardHeight = profileHeaderHeight + heroesTitleHeight
                              + visibleHeroes.Count * heroRowHeight + footerHeight + ScalePixel(8);
-            var card = new Panel
+            var card = new E7CardPanel
             {
                 Width = cardWidth,
                 Height = cardHeight,
                 Margin = new Padding(0, 0, 0, ScalePixel(8)),
-                BackColor = Color.FromArgb(248, 249, 250),
-                BorderStyle = BorderStyle.FixedSingle,
+                BackColor = E7Theme.Surface,
             };
             var nameLabel = new Label
             {
@@ -1026,7 +1040,7 @@ public partial class MainForm : Form
                 Location = new Point(ScalePixel(12), ScalePixel(9)),
                 Size = new Size(cardWidth - ScalePixel(145), ScalePixel(24)),
                 Font = new Font("Microsoft YaHei UI", 11F, FontStyle.Bold),
-                ForeColor = TextDarkColor,
+                ForeColor = E7Theme.Text,
                 AutoEllipsis = true,
             };
             var scoreLabel = new Label
@@ -1034,8 +1048,8 @@ public partial class MainForm : Form
                 Text = $"{rec.Score:0.#}%",
                 Location = new Point(cardWidth - ScalePixel(116), ScalePixel(9)),
                 Size = new Size(ScalePixel(82), ScalePixel(24)),
-                Font = HeroScoreFont,
-                ForeColor = AccentColor,
+                Font = new Font("Microsoft YaHei UI", 12F, FontStyle.Bold),
+                ForeColor = E7Theme.Amber,
                 TextAlign = ContentAlignment.MiddleRight,
             };
             var statsLabel = new Label
@@ -1045,7 +1059,7 @@ public partial class MainForm : Form
                     : $"命中：{string.Join("、", rec.MatchedStats)}　需求权重 {rec.DemandWeight:0.##}",
                 Location = new Point(ScalePixel(12), ScalePixel(37)),
                 Size = new Size(cardWidth - ScalePixel(24), ScalePixel(20)),
-                ForeColor = Color.FromArgb(70, 72, 76),
+                ForeColor = E7Theme.Muted,
                 AutoEllipsis = true,
             };
             var mainLabel = new Label
@@ -1055,7 +1069,7 @@ public partial class MainForm : Form
                     : rec.MainStatContribution,
                 Location = new Point(ScalePixel(12), ScalePixel(60)),
                 Size = new Size(cardWidth - ScalePixel(24), ScalePixel(18)),
-                ForeColor = Color.FromArgb(95, 99, 104),
+                ForeColor = E7Theme.Muted,
                 AutoEllipsis = true,
             };
             var heroesTitle = new Label
@@ -1064,7 +1078,7 @@ public partial class MainForm : Form
                 Location = new Point(ScalePixel(12), ScalePixel(76)),
                 Size = new Size(cardWidth - ScalePixel(24), heroesTitleHeight),
                 Font = new Font("Microsoft YaHei UI", 9F, FontStyle.Bold),
-                ForeColor = Color.FromArgb(70, 72, 76),
+                ForeColor = E7Theme.Gold,
                 AutoEllipsis = true,
             };
             card.Controls.Add(nameLabel);
@@ -1088,7 +1102,7 @@ public partial class MainForm : Form
                     Text = $"其余 {rec.Heroes.Count - visibleHeroes.Count} 名英雄配装已省略",
                     Location = new Point(ScalePixel(12), y),
                     Size = new Size(cardWidth - ScalePixel(24), footerHeight),
-                    ForeColor = Color.FromArgb(125, 128, 132),
+                    ForeColor = E7Theme.Muted,
                     AutoEllipsis = true,
                 };
                 card.Controls.Add(footer);
@@ -1144,7 +1158,7 @@ public partial class MainForm : Form
         {
             AutoSize = true,
             Text = message,
-            ForeColor = Color.FromArgb(95, 99, 104),
+            ForeColor = E7Theme.Muted,
             Margin = new Padding(ScalePixel(2), ScalePixel(8), 0, 0),
         });
     }
@@ -1164,7 +1178,8 @@ public partial class MainForm : Form
         {
             Location = new Point(0, top),
             Size = new Size(rowWidth, height),
-            BackColor = Color.White,
+            BackColor = E7Theme.Raised,
+            ForeColor = E7Theme.Text,
         };
         var avatar = new PictureBox
         {
@@ -1184,10 +1199,19 @@ public partial class MainForm : Form
         };
         var combo = new Label
         {
-            Text = $"{hero.ComboName} · 样本 {hero.SampleShare:P1} · 需求 {hero.DemandContribution:0.###}",
+            Text = hero.ComboName,
             Location = new Point(textLeft, ScalePixel(28)),
             Size = new Size(Math.Max(1, scoreX - textLeft - ScalePixel(4)), ScalePixel(19)),
-            ForeColor = Color.FromArgb(95, 99, 104),
+            ForeColor = E7Theme.Muted,
+            AutoEllipsis = true,
+        };
+        var share = new Label
+        {
+            Text = $"样本 {hero.SampleShare:P1} · 需求 {hero.DemandContribution:0.###}",
+            Location = new Point(textLeft, ScalePixel(50)),
+            Size = new Size(Math.Max(1, scoreX - textLeft - ScalePixel(4)), ScalePixel(19)),
+            ForeColor = E7Theme.Gold,
+            Font = HeroScoreFont,
             AutoEllipsis = true,
         };
         var score = new Label
@@ -1196,24 +1220,26 @@ public partial class MainForm : Form
             // 百分比独占右列，避免第二行配装标签的白色背景遮住数字下半部。
             Location = new Point(scoreX, 0),
             Size = new Size(scoreWidth, height),
-            ForeColor = AccentColor,
+            ForeColor = E7Theme.Amber,
             Font = HeroScoreFont,
             TextAlign = ContentAlignment.MiddleRight,
         };
         row.Controls.Add(avatar);
         row.Controls.Add(name);
         row.Controls.Add(combo);
+        row.Controls.Add(share);
         row.Controls.Add(score);
         void LayoutHeroRow()
         {
             // 批量更新时列宽最后才确定，按最终宽度定位，不能沿用临时列宽的锚点偏移。
             score.Left = Math.Max(0, row.ClientSize.Width - score.Width - ScalePixel(8));
-            name.Width = combo.Width = Math.Max(1, score.Left - textLeft - ScalePixel(4));
+            name.Width = combo.Width = share.Width = Math.Max(1, score.Left - textLeft - ScalePixel(4));
         }
         row.SizeChanged += (_, _) => LayoutHeroRow();
         LayoutHeroRow();
         toolTip.SetToolTip(name, name.Text);
         toolTip.SetToolTip(combo, combo.Text);
+        toolTip.SetToolTip(share, share.Text);
         toolTip.SetToolTip(row, $"命中属性：{string.Join("、", hero.MatchedStats)}");
         return row;
     }
@@ -1331,5 +1357,7 @@ public partial class MainForm : Form
     private void UpdateStatus(string message)
     {
         toolStripStatusLabel.Text = message;
+        toolTip.SetToolTip(toolStripStatusLabel, message);
+        RefreshDeviceIndicator();
     }
 }

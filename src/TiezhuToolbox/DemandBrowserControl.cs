@@ -6,6 +6,7 @@ namespace TiezhuToolbox;
 internal sealed class DemandBrowserControl : UserControl
 {
     private readonly ListBox _setList = new();
+    private readonly AntdUI.Input _setSearch = new();
     private readonly FlowLayoutPanel _profiles = new();
     private readonly Label _sourceInfo = new();
     private readonly AntdUI.Button _addProfileButton = new();
@@ -22,7 +23,7 @@ internal sealed class DemandBrowserControl : UserControl
         _isProfileEnabled = isProfileEnabled ?? (_ => true);
         _setProfileEnabled = setProfileEnabled ?? ((_, _) => { });
         _profilesChanged = profilesChanged ?? (() => { });
-        BackColor = Color.FromArgb(245, 246, 248);
+        BackColor = E7Theme.Background;
         Dock = DockStyle.Fill;
         BuildInterface();
         LoadSets();
@@ -37,7 +38,7 @@ internal sealed class DemandBrowserControl : UserControl
         _layoutDpi = dpi;
         SuspendLayout();
         Scale(new SizeF(factor, factor));
-        _setList.ItemHeight = ScalePixel(48);
+        _setList.ItemHeight = ScalePixel(64);
         ResumeLayout(performLayout: true);
         ResizeProfileCards();
     }
@@ -46,7 +47,7 @@ internal sealed class DemandBrowserControl : UserControl
 
     internal void CompleteDpiChange()
     {
-        _setList.ItemHeight = ScalePixel(48);
+        _setList.ItemHeight = ScalePixel(64);
         ResizeProfileCards();
     }
 
@@ -59,22 +60,24 @@ internal sealed class DemandBrowserControl : UserControl
         var header = new Panel
         {
             Dock = DockStyle.Top,
-            Height = 64,
+            Height = 70,
             Padding = new Padding(18, 10, 18, 8),
-            BackColor = Color.White,
+            BackColor = E7Theme.Surface,
         };
         var title = new Label
         {
             Text = "套装需求分析",
             Font = new Font("Microsoft YaHei UI", 16F, FontStyle.Bold),
+            ForeColor = E7Theme.Text,
             AutoSize = true,
             Location = new Point(18, 15),
         };
         _sourceInfo.AutoSize = true;
-        _sourceInfo.ForeColor = Color.FromArgb(95, 99, 104);
+        _sourceInfo.ForeColor = E7Theme.Muted;
         _sourceInfo.Location = new Point(220, 23);
         _addProfileButton.Text = "手动添加";
         _addProfileButton.Type = AntdUI.TTypeMini.Primary;
+        _addProfileButton.BackColor = E7Theme.Gold;
         _addProfileButton.Size = new Size(96, 34);
         _addProfileButton.Radius = 6;
         _addProfileButton.Enabled = false;
@@ -89,33 +92,49 @@ internal sealed class DemandBrowserControl : UserControl
         {
             Dock = DockStyle.Fill,
             Size = new Size(1000, 500),
-            SplitterDistance = 245,
-            SplitterWidth = 1,
+            SplitterDistance = 286,
+            SplitterWidth = 5,
             IsSplitterFixed = true,
             Panel1MinSize = 210,
             Panel2MinSize = 480,
-            BackColor = Color.FromArgb(225, 227, 230),
+            BackColor = E7Theme.Background,
         };
-        split.Panel1.BackColor = Color.White;
-        split.Panel1.Padding = new Padding(12);
-        split.Panel2.BackColor = Color.FromArgb(245, 246, 248);
+        split.Panel1.BackColor = E7Theme.Surface;
+        split.Panel1.Padding = new Padding(12, 12, 12, 12);
+        split.Panel2.BackColor = E7Theme.Background;
         split.Panel2.Padding = new Padding(14);
 
+        _setSearch.Name = "demandSetSearch";
+        _setSearch.Dock = DockStyle.Top;
+        _setSearch.Height = 38;
+        _setSearch.Margin = new Padding(0, 0, 0, 10);
+        _setSearch.PlaceholderText = "搜索套装（中文 / 拼音）";
+        _setSearch.ColorScheme = AntdUI.TAMode.Dark;
+        _setSearch.BackColor = E7Theme.Raised;
+        _setSearch.ForeColor = E7Theme.Text;
+        _setSearch.BorderColor = E7Theme.Gold;
+        _setSearch.Radius = 6;
+        _setSearch.TextChanged += (_, _) => ApplySetFilter();
+        var searchHost = new Panel { Dock = DockStyle.Top, Height = 48, BackColor = E7Theme.Surface, Padding = new Padding(0, 0, 0, 10) };
+        searchHost.Controls.Add(_setSearch);
         _setList.Dock = DockStyle.Fill;
         _setList.BorderStyle = BorderStyle.None;
         _setList.DrawMode = DrawMode.OwnerDrawFixed;
-        _setList.ItemHeight = 48;
+        _setList.ItemHeight = 64;
+        _setList.BackColor = E7Theme.Surface;
+        _setList.ForeColor = E7Theme.Text;
         _setList.Font = new Font("Microsoft YaHei UI", 10.5F);
         _setList.DrawItem += DrawSetItem;
         _setList.SelectedIndexChanged += (_, _) => ShowSelectedSet();
         split.Panel1.Controls.Add(_setList);
+        split.Panel1.Controls.Add(searchHost);
 
         _profiles.Dock = DockStyle.Fill;
         _profiles.AutoScroll = true;
         _profiles.FlowDirection = FlowDirection.TopDown;
         _profiles.WrapContents = false;
         _profiles.Padding = new Padding(4);
-        _profiles.BackColor = Color.FromArgb(245, 246, 248);
+        _profiles.BackColor = E7Theme.Background;
         _profiles.Resize += (_, _) => ResizeProfileCards();
         split.Panel2.Controls.Add(_profiles);
 
@@ -134,8 +153,7 @@ internal sealed class DemandBrowserControl : UserControl
         if (!database.IsLoaded)
             return;
 
-        foreach (var set in database.Sets)
-            _setList.Items.Add(set);
+        foreach (var set in database.Sets) _setList.Items.Add(set);
         if (_setList.Items.Count > 0)
             _setList.SelectedIndex = 0;
         _addProfileButton.Enabled = _setList.SelectedItem is DemandSet;
@@ -155,24 +173,26 @@ internal sealed class DemandBrowserControl : UserControl
         e.Graphics.TextRenderingHint = System.Drawing.Text.TextRenderingHint.ClearTypeGridFit;
 
         var selected = (e.State & DrawItemState.Selected) != 0;
-        var foreground = selected ? Color.White : Color.FromArgb(32, 33, 36);
-        var secondary = selected ? Color.FromArgb(211, 229, 255) : Color.FromArgb(100, 105, 115);
+        var foreground = selected ? E7Theme.Amber : E7Theme.Text;
+        var secondary = E7Theme.Muted;
 
-        using (var bgBrush = new SolidBrush(Color.White))
+        using (var bgBrush = new SolidBrush(E7Theme.Surface))
         {
             e.Graphics.FillRectangle(bgBrush, e.Bounds);
             if (selected)
             {
                 var highlight = Rectangle.Inflate(e.Bounds, -ScalePixel(4), -ScalePixel(3));
                 using var highlightPath = CreateRoundedRectanglePath(highlight, ScalePixel(9));
-                using var highlightBrush = new SolidBrush(Color.FromArgb(22, 119, 255));
+                using var highlightBrush = new SolidBrush(E7Theme.Raised);
                 e.Graphics.FillPath(highlightBrush, highlightPath);
+                using var highlightPen = new Pen(E7Theme.Gold, Math.Max(1, ScalePixel(1)));
+                e.Graphics.DrawPath(highlightPen, highlightPath);
             }
         }
 
         if (!selected)
         {
-            using var linePen = new Pen(Color.FromArgb(242, 244, 246));
+            using var linePen = new Pen(Color.FromArgb(35, E7Theme.Gold));
             e.Graphics.DrawLine(linePen, e.Bounds.Left, e.Bounds.Bottom - 1, e.Bounds.Right, e.Bounds.Bottom - 1);
         }
 
@@ -187,7 +207,7 @@ internal sealed class DemandBrowserControl : UserControl
             }
         }
 
-        var iconSize = ScalePixel(32);
+        var iconSize = ScalePixel(40);
         var iconLeft = e.Bounds.Left + ScalePixel(8);
         var iconTop = e.Bounds.Top + (e.Bounds.Height - iconSize) / 2;
         if (icon != null)
@@ -195,26 +215,71 @@ internal sealed class DemandBrowserControl : UserControl
             e.Graphics.DrawImage(icon, new Rectangle(iconLeft, iconTop, iconSize, iconSize));
         }
 
-        var textLeft = iconLeft + iconSize + ScalePixel(9);
+        var textLeft = iconLeft + iconSize + ScalePixel(10);
         using var foregroundBrush = new SolidBrush(foreground);
         using var secondaryBrush = new SolidBrush(secondary);
         using var bold = new Font(e.Font ?? Font, FontStyle.Bold);
-        e.Graphics.DrawString(set.Name, bold, foregroundBrush, textLeft, e.Bounds.Top + ScalePixel(6));
+        e.Graphics.DrawString(set.Name, bold, foregroundBrush, textLeft, e.Bounds.Top + ScalePixel(9));
 
         var customProfiles = CustomDemandProfileStore.Instance.GetProfiles(set.Code);
         var enabledCount = set.Profiles.Count(profile =>
             _isProfileEnabled(SetProfileMatcher.CreateProfileKey(set.Code, profile.Id)));
         enabledCount += customProfiles.Count(profile => profile.Enabled);
         var totalCount = set.Profiles.Count + customProfiles.Count;
-        var profileSummary = totalCount == 0
-            ? "暂无需求数据"
-            : enabledCount == totalCount
-                ? $"{totalCount} 个属性子类"
-                : $"{enabledCount}/{totalCount} 个参与匹配";
-        e.Graphics.DrawString(
-            profileSummary,
-            e.Font ?? Font, secondaryBrush, textLeft, e.Bounds.Top + ScalePixel(27));
+        var pieceText = GetSetPieceCount(set.Name) + "件套";
+        e.Graphics.DrawString(pieceText, e.Font ?? Font, secondaryBrush, textLeft, e.Bounds.Top + ScalePixel(35));
+        var badgeText = enabledCount == totalCount ? totalCount.ToString() : $"{enabledCount}/{totalCount}";
+        var badge = new Rectangle(e.Bounds.Right - ScalePixel(46), e.Bounds.Top + ScalePixel(19), ScalePixel(34), ScalePixel(23));
+        using var badgePath = E7Theme.RoundedRect(badge, ScalePixel(6));
+        using var badgeFill = new SolidBrush(selected ? Color.FromArgb(55, E7Theme.Amber) : E7Theme.Raised);
+        e.Graphics.FillPath(badgeFill, badgePath);
+        TextRenderer.DrawText(e.Graphics, badgeText, e.Font ?? Font, badge, selected ? E7Theme.Amber : E7Theme.Gold,
+            TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
     }
+
+    private static int GetSetPieceCount(string setName) => setName switch
+    {
+        "速度套装" or "攻击套装" or "破灭套装" or "吸血套装" or "反击套装"
+            or "愤怒套装" or "夹攻套装" or "复仇套装" or "伤口套装" => 4,
+        _ => 2,
+    };
+
+    private void ApplySetFilter()
+    {
+        var database = DemandDatabase.Instance;
+        if (!database.IsLoaded) return;
+        var selectedCode = (_setList.SelectedItem as DemandSet)?.Code;
+        var query = _setSearch.Text.Trim();
+        _setList.BeginUpdate();
+        _setList.Items.Clear();
+        foreach (var set in database.Sets.Where(set => MatchesSetSearch(set, query))) _setList.Items.Add(set);
+        _setList.EndUpdate();
+        var selectedIndex = Enumerable.Range(0, _setList.Items.Count)
+            .FirstOrDefault(index => (_setList.Items[index] as DemandSet)?.Code == selectedCode, -1);
+        _setList.SelectedIndex = selectedIndex >= 0 ? selectedIndex : (_setList.Items.Count > 0 ? 0 : -1);
+        if (_setList.Items.Count == 0) ShowSelectedSet();
+    }
+
+    private static bool MatchesSetSearch(DemandSet set, string query)
+    {
+        if (string.IsNullOrWhiteSpace(query)) return true;
+        query = query.Replace(" " , string.Empty).ToLowerInvariant();
+        return set.Name.Contains(query, StringComparison.OrdinalIgnoreCase)
+               || set.Code.Contains(query, StringComparison.OrdinalIgnoreCase)
+               || SetSearchAliases.GetValueOrDefault(set.Name, string.Empty).Contains(query, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static readonly Dictionary<string, string> SetSearchAliases = new(StringComparer.Ordinal)
+    {
+        ["命中套装"] = "mingzhong mz", ["攻击套装"] = "gongji gj", ["追击套装"] = "zhuiji zj",
+        ["夹攻套装"] = "jiagong jg", ["反击套装"] = "fanji fj", ["暴击套装"] = "baoji bj",
+        ["破灭套装"] = "pomie pm", ["防御套装"] = "fangyu fy", ["免疫套装"] = "mianyi my",
+        ["生命值套装"] = "shengmingzhi shengming smz sm", ["全力套装"] = "quanli ql", ["开战套装"] = "kaizhan kz",
+        ["穿透套装"] = "chuantou ct", ["愤怒套装"] = "fennu fn", ["抵抗套装"] = "dikang dk",
+        ["逆袭套装"] = "nixi nx", ["回击套装"] = "huiji hj", ["伤口套装"] = "shangkou sk",
+        ["守护套装"] = "shouhu sh", ["速度套装"] = "sudu sd", ["激流套装"] = "jiliu jl",
+        ["吸血套装"] = "xixue xx", ["弱化套装"] = "ruohua rh",
+    };
 
     private static System.Drawing.Drawing2D.GraphicsPath CreateRoundedRectanglePath(Rectangle bounds, int radius)
     {
@@ -270,12 +335,12 @@ internal sealed class DemandBrowserControl : UserControl
 
     private Panel CreateCustomProfileCard(DemandSet set, CustomDemandProfile profile)
     {
-        var cardHeight = ScalePixel(86);
-        var card = new Panel
+        var cardHeight = ScalePixel(166);
+        var card = new E7CardPanel
         {
             Width = ScalePixel(600),
             Height = cardHeight,
-            BackColor = Color.White,
+            BackColor = E7Theme.Surface,
             Margin = new Padding(0, 0, 0, ScalePixel(12)),
             Tag = "profile-card",
         };
@@ -283,7 +348,7 @@ internal sealed class DemandBrowserControl : UserControl
         {
             Dock = DockStyle.Top,
             Width = card.Width,
-            Height = ScalePixel(56),
+            Height = ScalePixel(58),
         };
         var content = new Panel
         {
@@ -304,6 +369,7 @@ internal sealed class DemandBrowserControl : UserControl
         {
             Text = profile.Name,
             Font = new Font("Microsoft YaHei UI", 12F, FontStyle.Bold),
+            ForeColor = E7Theme.Text,
             Location = new Point(ScalePixel(14), ScalePixel(11)),
             Size = new Size(Math.Max(ScalePixel(80), card.Width - actions.Width - ScalePixel(28)), ScalePixel(25)),
             AutoEllipsis = true,
@@ -312,20 +378,11 @@ internal sealed class DemandBrowserControl : UserControl
         var source = new Label
         {
             Text = "手动添加 · 无英雄下级",
-            ForeColor = Color.FromArgb(95, 99, 104),
+            ForeColor = E7Theme.Muted,
             Location = new Point(ScalePixel(14), ScalePixel(37)),
             Size = new Size(ScalePixel(220), ScalePixel(20)),
         };
-        var weights = new Label
-        {
-            Text = "属性权重：" + string.Join("　", profile.Stats.Select(stat =>
-                $"{stat} {profile.Weights.GetValueOrDefault(stat):0.#}")),
-            ForeColor = Color.FromArgb(45, 89, 178),
-            Location = new Point(ScalePixel(14), ScalePixel(60)),
-            Size = new Size(card.Width - ScalePixel(28), ScalePixel(20)),
-            AutoEllipsis = true,
-            Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right,
-        };
+        var weights = CreateWeightChart(profile.Weights, ScalePixel(68));
         var enabledText = new Label
         {
             Location = new Point(0, ScalePixel(12)),
@@ -361,11 +418,9 @@ internal sealed class DemandBrowserControl : UserControl
                 ? Color.FromArgb(52, 130, 76)
                 : Color.FromArgb(150, 80, 80);
             title.ForeColor = enabledSwitch.Checked
-                ? Color.FromArgb(32, 33, 36)
-                : Color.FromArgb(125, 128, 132);
-            weights.ForeColor = enabledSwitch.Checked
-                ? Color.FromArgb(45, 89, 178)
-                : Color.FromArgb(145, 148, 152);
+                ? E7Theme.Text
+                : E7Theme.Muted;
+            weights.Enabled = enabledSwitch.Checked;
         }
 
         enabledSwitch.CheckedChanged += (_, _) =>
@@ -403,15 +458,15 @@ internal sealed class DemandBrowserControl : UserControl
 
     private Panel CreateProfileCard(DemandSet set, DemandProfile profile)
     {
-        const int collapsedLogicalHeight = 86;
+        const int collapsedLogicalHeight = 166;
         var collapsedHeight = ScalePixel(collapsedLogicalHeight);
         var heroLineHeight = ScalePixel(46);
         var profileKey = SetProfileMatcher.CreateProfileKey(set.Code, profile.Id);
-        var card = new Panel
+        var card = new E7CardPanel
         {
             Width = ScalePixel(600),
             Height = collapsedHeight,
-            BackColor = Color.White,
+            BackColor = E7Theme.Surface,
             Margin = new Padding(0, 0, 0, ScalePixel(12)),
             Tag = "profile-card",
         };
@@ -426,6 +481,7 @@ internal sealed class DemandBrowserControl : UserControl
         {
             Text = profile.Name,
             Font = new Font("Microsoft YaHei UI", 12F, FontStyle.Bold),
+            ForeColor = E7Theme.Text,
             Location = new Point(ScalePixel(14), ScalePixel(12)),
             Size = new Size(card.Width - ScalePixel(250), ScalePixel(25)),
             AutoEllipsis = true,
@@ -434,28 +490,19 @@ internal sealed class DemandBrowserControl : UserControl
         var demand = new Label
         {
             Text = $"需求权重 {profile.DemandWeight:0.##} · {profile.Heroes.Count} 条英雄配装",
-            ForeColor = Color.FromArgb(95, 99, 104),
+            ForeColor = E7Theme.Muted,
             Location = new Point(ScalePixel(14), ScalePixel(38)),
             Size = new Size(card.Width - ScalePixel(28), ScalePixel(20)),
             AutoEllipsis = true,
             Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right,
         };
-        var weights = new Label
-        {
-            Text = "属性权重：" + string.Join("　", profile.Stats.Select(stat =>
-                $"{stat} {profile.Weights.GetValueOrDefault(stat):0.#}")),
-            ForeColor = Color.FromArgb(45, 89, 178),
-            Location = new Point(ScalePixel(14), ScalePixel(59)),
-            Size = new Size(card.Width - ScalePixel(28), ScalePixel(20)),
-            AutoEllipsis = true,
-            Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right,
-        };
+        var weights = CreateWeightChart(profile.Weights, ScalePixel(70));
         var toggle = new Label
         {
             Text = "▼",
             Location = new Point(card.Width - ScalePixel(123), ScalePixel(12)),
             Size = new Size(ScalePixel(22), ScalePixel(22)),
-            ForeColor = Color.FromArgb(95, 99, 104),
+            ForeColor = E7Theme.Muted,
             TextAlign = ContentAlignment.MiddleCenter,
             Anchor = AnchorStyles.Top | AnchorStyles.Right,
         };
@@ -487,7 +534,7 @@ internal sealed class DemandBrowserControl : UserControl
             Size = new Size(card.Width, ScalePixel(350)),
             Visible = false,
             AutoScroll = profile.Heroes.Count * heroLineHeight > ScalePixel(350),
-            BackColor = Color.FromArgb(250, 251, 252),
+            BackColor = E7Theme.Raised,
         };
         var y = 0;
         foreach (var hero in profile.Heroes
@@ -507,7 +554,7 @@ internal sealed class DemandBrowserControl : UserControl
                 Location = new Point(0, ScalePixel(2)),
                 Size = new Size(row.Width, ScalePixel(20)),
                 AutoEllipsis = true,
-                ForeColor = Color.FromArgb(60, 62, 66),
+                ForeColor = E7Theme.Text,
                 Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right,
             };
             var heroWeights = new Label
@@ -517,7 +564,7 @@ internal sealed class DemandBrowserControl : UserControl
                 Location = new Point(0, ScalePixel(23)),
                 Size = new Size(row.Width, ScalePixel(20)),
                 AutoEllipsis = true,
-                ForeColor = Color.FromArgb(75, 105, 155),
+                ForeColor = E7Theme.Muted,
                 Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right,
             };
             row.Controls.Add(summary);
@@ -534,11 +581,9 @@ internal sealed class DemandBrowserControl : UserControl
                 ? Color.FromArgb(52, 130, 76)
                 : Color.FromArgb(150, 80, 80);
             title.ForeColor = enabled
-                ? Color.FromArgb(32, 33, 36)
-                : Color.FromArgb(125, 128, 132);
-            weights.ForeColor = enabled
-                ? Color.FromArgb(45, 89, 178)
-                : Color.FromArgb(145, 148, 152);
+                ? E7Theme.Text
+                : E7Theme.Muted;
+            weights.Enabled = enabled;
         }
 
         void ToggleExpanded(object? _, EventArgs __)
@@ -567,6 +612,17 @@ internal sealed class DemandBrowserControl : UserControl
         card.Controls.Add(builds);
         card.Controls.Add(header);
         return card;
+    }
+
+    private E7DemandWeightChart CreateWeightChart(IReadOnlyDictionary<string, double> weights, int top)
+    {
+        var chart = new E7DemandWeightChart
+        {
+            Name = "demandWeightChart", Location = new Point(ScalePixel(14), top),
+            Size = new Size(ScalePixel(560), ScalePixel(82)), Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right,
+        };
+        chart.SetWeights(weights);
+        return chart;
     }
 
     private void AddCustomProfile()
@@ -605,7 +661,7 @@ internal sealed class DemandBrowserControl : UserControl
 
     private void DeleteCustomProfile(DemandSet set, CustomDemandProfile profile)
     {
-        var answer = MessageBox.Show(
+        var answer = E7Notifications.Show(
             FindForm(),
             $"确定删除手动属性子类“{profile.Name}”吗？\r\n删除后无法恢复。",
             "删除手动属性子类",
@@ -642,7 +698,7 @@ internal sealed class DemandBrowserControl : UserControl
                            + $"{CustomDemandProfileStore.Instance.Profiles.Count} 条";
     }
 
-    private void ShowSaveError(Exception ex) => MessageBox.Show(
+    private void ShowSaveError(Exception ex) => E7Notifications.Show(
         FindForm(), $"保存手动属性子类失败：{ex.Message}", "保存失败",
         MessageBoxButtons.OK, MessageBoxIcon.Error);
 

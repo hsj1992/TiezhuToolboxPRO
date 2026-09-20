@@ -12,7 +12,7 @@ public partial class MainForm
     private Label _lblGearAnalysisOptions = null!;
     private Label _lblGearAnalysisStale = null!;
     private Label _lblGearAnalysisProgress = null!;
-    private ProgressBar _gearAnalysisProgress = null!;
+    private GearAnalysisProgress _gearAnalysisProgress = null!;
     private AntdUI.Button _btnGearAnalysisImport = null!;
     private AntdUI.Button _btnGearAnalysisFromScan = null!;
     private AntdUI.Button _btnGearAnalysisStart = null!;
@@ -28,11 +28,14 @@ public partial class MainForm
     private AntdUI.Select _comboFilterConverted = null!;
     private AntdUI.Select _comboFilterLock = null!;
     private AntdUI.Select _comboFilterEquipped = null!;
+    private AntdUI.Select _comboFilterLocation = null!;
     private AntdUI.Select _comboSort = null!;
     private AntdUI.Input _txtGearAnalysisSearch = null!;
     private FlowLayoutPanel _gearAnalysisFilters = null!;
     private GearAnalysisGrid _gearAnalysisGrid = null!;
-    private RichTextBox _gearAnalysisDetail = null!;
+    private E7GearDetailCard _gearAnalysisDetail = null!;
+    private FlowLayoutPanel _gearAnalysisAdvancedFilters = null!;
+    private AntdUI.Button _btnGearAnalysisAdvanced = null!;
     private GearImportResult? _gearAnalysisImport;
     private GearBatchResult? _gearAnalysisResult;
     private List<GearAnalysisRow> _gearAnalysisView = new();
@@ -42,6 +45,7 @@ public partial class MainForm
     private int _gearAnalysisDetailGeneration;
     private bool _gearAnalysisBusy;
     private bool _suppressGearAnalysisFilter;
+    private bool _bindingGearAnalysisGrid;
 
     private const string FilterAllText = "全部";
 
@@ -50,69 +54,68 @@ public partial class MainForm
         var host = new TableLayoutPanel
         {
             Dock = DockStyle.Fill,
-            BackColor = Color.FromArgb(245, 246, 248),
-            Padding = new Padding(16),
+            BackColor = E7Theme.Background,
+            Padding = new Padding(12),
             ColumnCount = 1,
             RowCount = 4,
         };
         host.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        host.RowStyles.Add(new RowStyle(SizeType.Absolute, 168));
-        host.RowStyles.Add(new RowStyle(SizeType.Absolute, 44));
+        host.RowStyles.Add(new RowStyle(SizeType.Absolute, 128));
+        host.RowStyles.Add(new RowStyle(SizeType.Absolute, 48));
         host.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         host.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
 
-        var header = new Panel
+        var header = new E7CardPanel
         {
             Dock = DockStyle.Fill,
-            BackColor = Color.White,
+            BackColor = E7Theme.Surface,
             Padding = new Padding(18),
             Margin = new Padding(0, 0, 0, 8),
         };
         var title = new Label
         {
             Text = "装备分析",
-            Font = new Font("Microsoft YaHei UI", 17F, FontStyle.Bold),
-            ForeColor = TextDarkColor,
+            Font = new Font("Microsoft YaHei UI", 15F, FontStyle.Bold),
+            ForeColor = E7Theme.Text,
             Location = new Point(18, 10),
             AutoSize = true,
         };
         _lblGearAnalysisSource = new Label
         {
             Text = "尚未导入装备。可导入 gear.txt，或使用扫描页的本次结果。",
-            ForeColor = Color.FromArgb(95, 99, 104),
-            Location = new Point(20, 48),
+            ForeColor = E7Theme.Muted,
+            Location = new Point(20, 44),
             Size = new Size(820, 22),
             AutoEllipsis = true,
         };
         _lblGearAnalysisOptions = new Label
         {
             Text = "评价参数：沿用软件设置",
-            ForeColor = TextDarkColor,
-            Location = new Point(20, 72),
+            ForeColor = E7Theme.Muted,
+            Location = new Point(20, 66),
             Size = new Size(720, 22),
             AutoEllipsis = true,
         };
         _lblGearAnalysisStale = new Label
         {
             Text = "设置已变化，结果过期，请重新分析",
-            ForeColor = AdviceGambleColor,
+            ForeColor = E7Theme.Amber,
             Font = new Font("Microsoft YaHei UI", 9F, FontStyle.Bold),
-            Location = new Point(20, 94),
+            Location = new Point(20, 90),
             AutoSize = true,
             Visible = false,
         };
-        _gearAnalysisProgress = new ProgressBar
+        _gearAnalysisProgress = new GearAnalysisProgress
         {
-            Location = new Point(20, 122),
-            Size = new Size(360, 18),
-            Minimum = 0,
+            Location = new Point(20, 99),
+            Size = new Size(200, 6),
             Maximum = 100,
         };
         _lblGearAnalysisProgress = new Label
         {
             Text = "",
-            ForeColor = Color.FromArgb(95, 99, 104),
-            Location = new Point(390, 120),
+            ForeColor = E7Theme.Muted,
+            Location = new Point(230, 90),
             Size = new Size(220, 22),
             TextAlign = ContentAlignment.MiddleLeft,
         };
@@ -139,7 +142,7 @@ public partial class MainForm
         var stats = new FlowLayoutPanel
         {
             Dock = DockStyle.Fill,
-            BackColor = Color.White,
+            BackColor = E7Theme.Surface,
             WrapContents = false,
             Padding = new Padding(10, 6, 10, 6),
             Margin = new Padding(0, 0, 0, 8),
@@ -154,7 +157,7 @@ public partial class MainForm
         _gearAnalysisFilters = new FlowLayoutPanel
         {
             Dock = DockStyle.Fill,
-            BackColor = Color.White,
+            BackColor = E7Theme.Surface,
             WrapContents = true,
             AutoSize = true,
             AutoSizeMode = AutoSizeMode.GrowAndShrink,
@@ -162,21 +165,30 @@ public partial class MainForm
             Margin = new Padding(0, 0, 0, 8),
         };
         var filters = _gearAnalysisFilters;
-        _comboFilterSet = AddFilterSelect(filters, "套装", 130);
-        _comboFilterPart = AddFilterSelect(filters, "部位", 90);
-        _comboFilterRank = AddFilterSelect(filters, "品质", 90);
-        _comboFilterLevel = AddFilterSelect(filters, "等级", 80);
-        _comboFilterEnhance = AddFilterSelect(filters, "强化", 80);
-        _comboFilterConverted = AddFilterSelect(filters, "转换", 90, FilterAllText, "已转换", "未转换");
-        _comboFilterLock = AddFilterSelect(filters, "锁定", 90, FilterAllText, "已锁", "未锁", "未知");
-        _comboFilterEquipped = AddFilterSelect(filters, "穿戴", 90, FilterAllText, "穿戴中", "未穿戴");
-        _comboSort = AddFilterSelect(filters, "排序", 130, "实际分", "速度", "匹配度", "装备 ID");
+        _comboFilterSet = AddFilterSelect(filters, "套装", 110);
+        _comboFilterPart = AddFilterSelect(filters, "部位", 78);
+        _comboFilterLevel = AddFilterSelect(filters, "等级", 72);
+        _comboFilterEnhance = AddFilterSelect(filters, "强化", 72);
+        _gearAnalysisAdvancedFilters = new FlowLayoutPanel
+        {
+            Name = "gearAnalysisAdvancedFilters", Dock = DockStyle.Top, AutoSize = true,
+            AutoSizeMode = AutoSizeMode.GrowAndShrink, WrapContents = true, Visible = false,
+            BackColor = E7Theme.Surface, Padding = new Padding(10, 0, 10, 6), Margin = Padding.Empty,
+        };
+        var advanced = _gearAnalysisAdvancedFilters;
+        _comboFilterRank = AddFilterSelect(advanced, "品质", 78);
+        _comboFilterConverted = AddFilterSelect(advanced, "转换", 84, FilterAllText, "已转换", "未转换");
+        _comboFilterLock = AddFilterSelect(advanced, "锁定", 84, FilterAllText, "已锁", "未锁", "未知");
+        _comboFilterEquipped = AddFilterSelect(advanced, "穿戴", 84, FilterAllText, "穿戴中", "未穿戴");
+        _comboFilterLocation = AddFilterSelect(advanced, "位置", 84, FilterAllText, "背包", "保管库", "未知");
+        _comboSort = AddFilterSelect(advanced, "排序", 110, "实际分", "速度", "匹配度", "装备 ID");
         var searchLabel = new Label
         {
             Text = "ID",
             AutoSize = false,
             Size = new Size(24, 28),
             TextAlign = ContentAlignment.MiddleLeft,
+            ForeColor = E7Theme.Muted,
             Margin = new Padding(8, 4, 4, 0),
         };
         _txtGearAnalysisSearch = new AntdUI.Input
@@ -184,54 +196,70 @@ public partial class MainForm
             PlaceholderText = "搜索装备 ID",
             Size = new Size(140, 28),
             Radius = 6,
+            ColorScheme = AntdUI.TAMode.Dark, BackColor = E7Theme.Raised, ForeColor = E7Theme.Text,
+            BorderColor = E7Theme.Gold,
             Margin = new Padding(0, 2, 0, 0),
         };
         _txtGearAnalysisSearch.TextChanged += (_, _) => ApplyGearAnalysisFilter();
         filters.Controls.Add(searchLabel);
         filters.Controls.Add(_txtGearAnalysisSearch);
+        _btnGearAnalysisAdvanced = new AntdUI.Button
+        {
+            Text = "高级筛选 ▾", Size = new Size(132, 30), Radius = 8,
+            Margin = new Padding(12, 2, 0, 0),
+        };
+        StyleAnalysisButton(_btnGearAnalysisAdvanced);
+        _btnGearAnalysisAdvanced.Click += (_, _) =>
+        {
+            advanced.Visible = !advanced.Visible;
+            RefreshAdvancedFilterCaption();
+        };
+        filters.Controls.Add(_btnGearAnalysisAdvanced);
+        var filterStack = new TableLayoutPanel
+        {
+            Dock = DockStyle.Top, AutoSize = true, ColumnCount = 1, RowCount = 2,
+            Margin = new Padding(0, 0, 0, 8), BackColor = E7Theme.Surface,
+        };
+        filterStack.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        filterStack.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        filterStack.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        filters.Margin = Padding.Empty;
+        filterStack.Controls.Add(filters, 0, 0);
+        filterStack.Controls.Add(advanced, 0, 1);
 
         var split = new SplitContainer
         {
             Dock = DockStyle.Fill,
             Orientation = Orientation.Vertical,
             SplitterWidth = 6,
-            BackColor = Color.FromArgb(232, 234, 237),
+            BackColor = E7Theme.Background,
             Margin = Padding.Empty,
         };
         _gearAnalysisGrid = new GearAnalysisGrid();
         ConfigureGearAnalysisGrid(_gearAnalysisGrid);
         _gearAnalysisGrid.CellValueNeeded += GearAnalysisGrid_CellValueNeeded;
-        _gearAnalysisGrid.SelectionChanged += (_, _) => ShowSelectedGearAnalysisDetail();
+        _gearAnalysisGrid.SelectionChanged += (_, _) =>
+        {
+            if (!_bindingGearAnalysisGrid) ShowSelectedGearAnalysisDetail();
+        };
         split.Panel1.Controls.Add(_gearAnalysisGrid);
 
-        _gearAnalysisDetail = new RichTextBox
-        {
-            Dock = DockStyle.Fill,
-            ReadOnly = true,
-            BorderStyle = BorderStyle.None,
-            BackColor = Color.White,
-            ForeColor = TextDarkColor,
-            Font = new Font("Microsoft YaHei UI", 9.5F),
-            DetectUrls = false,
-            WordWrap = true,
-            ScrollBars = RichTextBoxScrollBars.Vertical,
-            Text = "选中列表中的一件装备后，显示原始属性和评价依据。转换模拟数值不会当作当前属性。",
-        };
+        _gearAnalysisDetail = new E7GearDetailCard();
         split.Panel2.Controls.Add(_gearAnalysisDetail);
-        split.Panel2.Padding = new Padding(10);
-        split.Panel2.BackColor = Color.White;
+        split.Panel2.BackColor = E7Theme.Surface;
 
         host.Controls.Add(header, 0, 0);
         host.Controls.Add(stats, 0, 1);
-        host.Controls.Add(filters, 0, 2);
+        host.Controls.Add(filterStack, 0, 2);
         host.Controls.Add(split, 0, 3);
         host.SizeChanged += (_, _) =>
         {
             LayoutGearAnalysisFilters(host);
             if (split.Width > ScalePixel(400))
-                split.SplitterDistance = Math.Max(ScalePixel(280), (int)(split.Width * 0.68));
+                split.SplitterDistance = Math.Max(ScalePixel(280), split.Width - Math.Max(ScalePixel(320), (int)(split.Width * 0.34)));
         };
         RefreshGearAnalysisCategoryCounts();
+        RefreshCategoryButtonStyles();
         return host;
     }
 
@@ -245,13 +273,7 @@ public partial class MainForm
             Enabled = enabled,
             Anchor = AnchorStyles.Top | AnchorStyles.Right,
         };
-        if (index != 2)
-        {
-            button.BorderWidth = 1;
-            button.DefaultBack = Color.White;
-            button.DefaultBorderColor = AccentColor;
-            button.ForeColor = AccentColor;
-        }
+        StyleAnalysisButton(button);
         return button;
     }
 
@@ -262,6 +284,8 @@ public partial class MainForm
         var width = Math.Max(1, host.ClientSize.Width - host.Padding.Horizontal);
         _gearAnalysisFilters.MaximumSize = new Size(width, 0);
         _gearAnalysisFilters.MinimumSize = new Size(width, 0);
+        _gearAnalysisAdvancedFilters.MaximumSize = new Size(width, 0);
+        _gearAnalysisAdvancedFilters.MinimumSize = new Size(width, 0);
     }
 
     private void LayoutGearAnalysisHeader(Panel header)
@@ -271,9 +295,12 @@ public partial class MainForm
         PlaceFromRight(_btnGearAnalysisStart, _btnGearAnalysisStart.Width, ref right, ScalePixel(8));
         PlaceFromRight(_btnGearAnalysisFromScan, _btnGearAnalysisFromScan.Width, ref right, ScalePixel(8));
         PlaceFromRight(_btnGearAnalysisImport, _btnGearAnalysisImport.Width, ref right, ScalePixel(8));
-        _lblGearAnalysisSource.Width = Math.Max(ScalePixel(240), right - ScalePixel(20));
+        foreach (var button in new[] { _btnGearAnalysisImport, _btnGearAnalysisFromScan, _btnGearAnalysisStart, _btnGearAnalysisCancel })
+            button.Top = ScalePixel(10);
+        _lblGearAnalysisSource.Width = Math.Max(ScalePixel(240), header.Width - ScalePixel(40));
         _lblGearAnalysisOptions.Width = _lblGearAnalysisSource.Width;
-        _gearAnalysisProgress.Width = Math.Min(ScalePixel(360), Math.Max(ScalePixel(160), right - ScalePixel(240)));
+        _gearAnalysisProgress.Left = header.Width - ScalePixel(400);
+        _gearAnalysisProgress.Width = ScalePixel(160);
         _lblGearAnalysisProgress.Left = _gearAnalysisProgress.Right + ScalePixel(8);
     }
 
@@ -283,24 +310,22 @@ public partial class MainForm
         {
             Text = $"{label} 0",
             Size = new Size(category == GearAdviceCategory.ConvertToKeep ? 128 : 100, 30),
-            Radius = 6,
+            Radius = 15,
             BorderWidth = 1,
-            DefaultBack = Color.White,
-            DefaultBorderColor = Color.FromArgb(218, 220, 224),
+            ColorScheme = AntdUI.TAMode.Dark,
+            DefaultBack = E7Theme.Raised,
+            DefaultBorderColor = E7Theme.Gold,
             Margin = new Padding(0, 0, 8, 0),
             Tag = category,
         };
         button.Click += (_, _) =>
         {
             _gearAnalysisCategoryFilter = category;
-            _btnGearAnalysisCategoryAll.Type = category is null ? AntdUI.TTypeMini.Primary : AntdUI.TTypeMini.Default;
-            foreach (var pair in _gearAnalysisCategoryButtons)
-                pair.Value.Type = pair.Key == category ? AntdUI.TTypeMini.Primary : AntdUI.TTypeMini.Default;
+            RefreshCategoryButtonStyles();
             ApplyGearAnalysisFilter();
         };
         if (category is null)
         {
-            button.Type = AntdUI.TTypeMini.Primary;
             _btnGearAnalysisCategoryAll = button;
         }
         else
@@ -310,9 +335,15 @@ public partial class MainForm
 
     private AntdUI.Select AddFilterSelect(FlowLayoutPanel host, string caption, int width, params string[] extraItems)
     {
-        host.Controls.Add(new Label
+        var group = new FlowLayoutPanel
+        {
+            AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, WrapContents = false,
+            Margin = new Padding(0, 0, 6, 2), Padding = Padding.Empty,
+        };
+        group.Controls.Add(new Label
         {
             Text = caption,
+            ForeColor = E7Theme.Muted,
             AutoSize = false,
             Size = new Size(Math.Max(32, caption.Length * 16), 28),
             TextAlign = ContentAlignment.MiddleLeft,
@@ -324,6 +355,8 @@ public partial class MainForm
             ReadOnly = false,
             Size = new Size(width, 28),
             Radius = 6,
+            ColorScheme = AntdUI.TAMode.Dark, BackColor = E7Theme.Raised, ForeColor = E7Theme.Text,
+            BorderColor = Color.FromArgb(72, 65, 51), BorderHover = E7Theme.Gold, BorderActive = E7Theme.Gold,
             Margin = new Padding(0, 2, 0, 0),
         };
         select.Items.Add(FilterAllText);
@@ -334,7 +367,8 @@ public partial class MainForm
         }
         select.SelectedValue = extraItems.Length > 0 && extraItems[0] != FilterAllText ? extraItems[0] : FilterAllText;
         select.SelectedIndexChanged += (_, _) => ApplyGearAnalysisFilter();
-        host.Controls.Add(select);
+        group.Controls.Add(select);
+        host.Controls.Add(group);
         return select;
     }
 
@@ -352,17 +386,21 @@ public partial class MainForm
             CreateGridColumn("实际分", 64),
             CreateGridColumn("最佳用途", 150),
             CreateGridColumn("锁定", 52),
+            CreateGridColumn("位置", 64),
             CreateGridColumn("穿戴", 110));
         grid.Columns[1].AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill;
         grid.Columns[7].AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill;
         grid.Columns[9].AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill;
+        grid.Columns[8].DisplayIndex = 1;
+        foreach (DataGridViewColumn column in grid.Columns)
+            column.MinimumWidth = ScalePixel(column.Index is 1 or 7 or 9 ? 140 : 52);
     }
 
-    private static DataGridViewTextBoxColumn CreateGridColumn(string header, int width)
+    private DataGridViewTextBoxColumn CreateGridColumn(string header, int width)
         => new()
         {
             HeaderText = header,
-            Width = width,
+            Width = ScalePixel(width),
             SortMode = DataGridViewColumnSortMode.NotSortable,
         };
 
@@ -375,7 +413,7 @@ public partial class MainForm
         e.Value = e.ColumnIndex switch
         {
             0 => EquipmentEvaluationService.CategoryLabel(row.Category),
-            1 => Truncate(row.AdviceText, 40),
+            1 => row.Category == GearAdviceCategory.Review ? "数据异常，请查看详情诊断" : Truncate(row.AdviceText, 40),
             2 => info.SetName,
             3 => PartText(info),
             4 => info.Quality,
@@ -385,7 +423,8 @@ public partial class MainForm
             8 => row.ActualScore.ToString("0.##"),
             9 => FormatBestUse(row),
             10 => LockText(row.Item.LockStatus),
-            11 => row.Item.IsEquipped ? row.Item.EquippedHeroName ?? "未知" : "未穿戴",
+            11 => LocationText(row.Item.Location),
+            12 => row.Item.IsEquipped ? row.Item.EquippedHeroName ?? "未知" : "未穿戴",
             _ => string.Empty,
         };
     }
@@ -465,6 +504,7 @@ public partial class MainForm
                 return;
             _gearAnalysisImport = imported;
             _gearAnalysisResult = null;
+            RefreshGearAnalysisCategoryCounts();
             _gearAnalysisView = new List<GearAnalysisRow>();
             BindGearAnalysisGrid();
             UpdateGearAnalysisSourceLabel();
@@ -622,6 +662,13 @@ public partial class MainForm
             query = query.Where(row => row.Item.IsEquipped);
         else if (equipped == "未穿戴")
             query = query.Where(row => !row.Item.IsEquipped);
+        var location = _comboFilterLocation.SelectedValue as string;
+        if (location == "背包")
+            query = query.Where(row => row.Item.Location == GearLocation.Backpack);
+        else if (location == "保管库")
+            query = query.Where(row => row.Item.Location == GearLocation.Storage);
+        else if (location == "未知")
+            query = query.Where(row => row.Item.Location == GearLocation.Unknown);
         var search = _txtGearAnalysisSearch.Text?.Trim();
         if (!string.IsNullOrEmpty(search))
             query = query.Where(row => row.Item.IngameId.Contains(search, StringComparison.OrdinalIgnoreCase));
@@ -637,7 +684,7 @@ public partial class MainForm
         };
         _gearAnalysisView = query.ToList();
         BindGearAnalysisGrid();
-        ShowSelectedGearAnalysisDetail();
+        RefreshAdvancedFilterCaption();
     }
 
     private static IEnumerable<GearAnalysisRow> FilterBySelect(
@@ -653,11 +700,20 @@ public partial class MainForm
 
     private void BindGearAnalysisGrid()
     {
+        _bindingGearAnalysisGrid = true;
+        try
+        {
         _gearAnalysisGrid.RowCount = 0;
         _gearAnalysisGrid.RowCount = _gearAnalysisView.Count;
         _gearAnalysisGrid.Invalidate();
         if (_gearAnalysisView.Count > 0)
-            _gearAnalysisGrid.ClearSelection();
+        {
+            _gearAnalysisGrid.CurrentCell = _gearAnalysisGrid.Rows[0].Cells[0];
+            _gearAnalysisGrid.Rows[0].Selected = true;
+        }
+        }
+        finally { _bindingGearAnalysisGrid = false; }
+        ShowSelectedGearAnalysisDetail();
     }
 
     private void RefreshGearAnalysisCategoryCounts()
@@ -684,9 +740,9 @@ public partial class MainForm
         var index = _gearAnalysisGrid.CurrentCell?.RowIndex ?? -1;
         if (index < 0 || index >= _gearAnalysisView.Count)
         {
-            _gearAnalysisDetail.Text = _gearAnalysisView.Count == 0
+            _gearAnalysisDetail.ShowEmpty(_gearAnalysisView.Count == 0
                 ? "选中列表中的一件装备后，显示原始属性和评价依据。转换模拟数值不会当作当前属性。"
-                : "请选择一件装备。";
+                : "请选择一件装备。");
             return;
         }
 
@@ -697,7 +753,7 @@ public partial class MainForm
         {
             $"{EquipmentEvaluationService.CategoryLabel(row.Category)}  ·  {row.AdviceText}",
             $"{info.Quality}  {info.SetName}  {info.Level}级 +{info.EnhanceLevel}  ID {row.Item.IngameId}",
-            $"锁定 {LockText(row.Item.LockStatus)}  ·  穿戴 {(row.Item.IsEquipped ? row.Item.EquippedHeroName ?? "未知" : "未穿戴")}",
+            $"锁定 {LockText(row.Item.LockStatus)}  ·  位置 {LocationText(row.Item.Location)}  ·  穿戴 {(row.Item.IsEquipped ? row.Item.EquippedHeroName ?? "未知" : "未穿戴")}",
             "",
             $"主属性：{info.MainStatName} {info.MainStatValue}",
             "副属性（原始数值，不是转换模拟）：",
@@ -749,20 +805,28 @@ public partial class MainForm
                 lines.Add("  " + diagnostic);
         }
 
-        _gearAnalysisDetail.Text = string.Join(Environment.NewLine, lines);
+        var set = DemandDatabase.Instance.FindSet(info.SetName);
+        var iconPath = set == null ? null : DemandDatabase.GetSetIconPath(set.Code);
+        var icon = set != null && iconPath != null ? GetCachedSetIcon(set.Code, iconPath) : null;
+        _gearAnalysisDetail.SetEquipment(row, icon, string.Join(Environment.NewLine, lines));
         LoadGearAnalysisHeroes(row, evaluation, generation);
     }
 
     private void LoadGearAnalysisHeroes(GearAnalysisRow row, EquipmentEvaluationResult? evaluation, int generation)
     {
         if (evaluation == null || _gearAnalysisResult == null)
+        {
+            _gearAnalysisDetail.SetHeroes(Array.Empty<SetProfileRecommendation>(), _ => new Panel());
             return;
+        }
         var selected = evaluation.SelectedInfo;
         var options = _gearAnalysisResult.Options;
-        _ = Task.Run(() => EquipmentEvaluationService.LoadHeroRecommendations(selected, options))
+        _ = Task.Run(() => EquipmentEvaluationService.LoadHeroRecommendations(selected, options), _shutdownCancellation.Token)
             .ContinueWith(task =>
             {
-                if (generation != _gearAnalysisDetailGeneration || IsDisposed || Disposing)
+                var error = task.IsFaulted ? task.Exception?.GetBaseException().Message : null;
+                if (task.IsCanceled) return;
+                if (generation != _gearAnalysisDetailGeneration || _shutdownRequested || IsDisposed || Disposing || !IsHandleCreated)
                     return;
                 try
                 {
@@ -770,22 +834,17 @@ public partial class MainForm
                     {
                         if (generation != _gearAnalysisDetailGeneration || IsDisposed)
                             return;
-                        if (task.IsFaulted)
-                            return;
-                        var heroes = task.Result;
-                        if (heroes.Count == 0)
-                            return;
-                        _gearAnalysisDetail.AppendText(Environment.NewLine + Environment.NewLine + "适配英雄：");
-                        foreach (var profile in heroes)
+                        if (error != null)
                         {
-                            _gearAnalysisDetail.AppendText(Environment.NewLine + $"  {profile.ProfileName}  {profile.Score:0.##}%");
-                            foreach (var hero in profile.Heroes.Take(8))
-                                _gearAnalysisDetail.AppendText(Environment.NewLine
-                                    + $"    {hero.Name}  {hero.ComboName}  {hero.Score:0.##}%");
+                            _gearAnalysisDetail.ShowHeroError(error);
+                            return;
                         }
+                        var heroes = task.Result;
+                        _gearAnalysisDetail.SetHeroes(heroes, hero =>
+                            CreateHeroBuildRecommendationRow(hero, _gearAnalysisDetail.ClientSize.Width - ScalePixel(32), ScalePixel(74), 0));
                     }));
                 }
-                catch (ObjectDisposedException)
+                catch (InvalidOperationException)
                 {
                 }
             }, TaskScheduler.Default);
@@ -796,10 +855,10 @@ public partial class MainForm
         if (_gearAnalysisImport == null)
         {
             _lblGearAnalysisSource.Text = "尚未导入装备。可导入 gear.txt，或使用扫描页的本次结果。";
-            _lblGearAnalysisSource.ForeColor = Color.FromArgb(95, 99, 104);
+            _lblGearAnalysisSource.ForeColor = E7Theme.Muted;
             return;
         }
-        _lblGearAnalysisSource.ForeColor = TextDarkColor;
+        _lblGearAnalysisSource.ForeColor = E7Theme.Text;
         _lblGearAnalysisSource.Text =
             $"来源 {_gearAnalysisImport.SourceLabel}  ·  {_gearAnalysisImport.ImportedAt:HH:mm:ss}  ·  装备 {_gearAnalysisImport.Items.Count}  ·  数据问题 {_gearAnalysisImport.ProblemCount}";
     }
@@ -874,39 +933,14 @@ public partial class MainForm
         _ => "未知",
     };
 
+    private static string LocationText(GearLocation location) => location switch
+    {
+        GearLocation.Storage => "保管库",
+        GearLocation.Backpack => "背包",
+        _ => "未知",
+    };
+
     private static string Truncate(string text, int max)
         => text.Length <= max ? text : text[..max] + "…";
 
-    private sealed class GearAnalysisGrid : DataGridView
-    {
-        public GearAnalysisGrid()
-        {
-            DoubleBuffered = true;
-            VirtualMode = true;
-            ReadOnly = true;
-            AllowUserToAddRows = false;
-            AllowUserToDeleteRows = false;
-            AllowUserToResizeRows = false;
-            RowHeadersVisible = false;
-            SelectionMode = DataGridViewSelectionMode.FullRowSelect;
-            MultiSelect = false;
-            AutoGenerateColumns = false;
-            BackgroundColor = Color.White;
-            BorderStyle = BorderStyle.None;
-            CellBorderStyle = DataGridViewCellBorderStyle.SingleHorizontal;
-            GridColor = Color.FromArgb(232, 234, 237);
-            ColumnHeadersBorderStyle = DataGridViewHeaderBorderStyle.None;
-            ColumnHeadersHeightSizeMode = DataGridViewColumnHeadersHeightSizeMode.DisableResizing;
-            ColumnHeadersHeight = 32;
-            RowTemplate.Height = 28;
-            EnableHeadersVisualStyles = false;
-            ColumnHeadersDefaultCellStyle.BackColor = Color.FromArgb(247, 249, 252);
-            ColumnHeadersDefaultCellStyle.ForeColor = Color.FromArgb(32, 33, 36);
-            ColumnHeadersDefaultCellStyle.Font = new Font("Microsoft YaHei UI", 9F, FontStyle.Bold);
-            DefaultCellStyle.Font = new Font("Microsoft YaHei UI", 9F);
-            DefaultCellStyle.SelectionBackColor = Color.FromArgb(227, 242, 253);
-            DefaultCellStyle.SelectionForeColor = Color.FromArgb(32, 33, 36);
-            Dock = DockStyle.Fill;
-        }
-    }
 }

@@ -124,8 +124,7 @@ public sealed class EpicSevenLocalGearParser
             item["type"] = type;
         item["name"] = "Unknown";
         item["mainStatValue"] = ResolveMainStatValue(raw, level);
-        if (storage)
-            item["storage"] = true;
+        item["storage"] = storage;
         output.Add(item);
     }
 
