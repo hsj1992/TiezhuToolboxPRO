@@ -8,7 +8,7 @@ namespace TiezhuToolbox;
 /// <summary>软件设置。新增字段必须提供兼容旧文件的默认值。</summary>
 public class AppSettings
 {
-    public const int CurrentVersion = 14;
+    public const int CurrentVersion = 15;
 
     public int Version { get; set; } = CurrentVersion;
     public decimal LeftThreshold { get; set; } = 24;
@@ -37,6 +37,8 @@ public class AppSettings
     // 现为百里类别主属性筛选，保留旧属性及JSON字段名，沿用用户保存的开关状态。
     [JsonPropertyName("DoubleCritNecklaceOnly")]
     public bool CriticalNecklaceMainStatRule { get; set; } = true;
+    /// <summary>百里单件分改用《百里机器人战力标准 V5.0》PDF 口径。关闭时保持 GearAnalyzer0809。</summary>
+    public bool BailiUsePdfV5 { get; set; }
     /// <summary>+15 未转换装备按 100% 转换石朝装等最高方向模拟一条副属性。</summary>
     public bool SimulateConversionStone { get; set; }
     public int ConversionStonePercent { get; set; } = 80;

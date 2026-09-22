@@ -15,6 +15,9 @@ public partial class MainForm
     private FlowLayoutPanel _conversionFlowHeroes = null!;
     private Label _demandRouteDescription = null!;
     private Label _bailiScoreDescription = null!;
+    private AntdUI.Checkbox _chkBailiPdfStandard = null!;
+    private AntdUI.Checkbox? _chkBailiPdfStandardSettings;
+    private bool _syncingBailiPdf;
 
     private void InitializeDemandRouteColumns()
     {
@@ -35,7 +38,18 @@ public partial class MainForm
             AutoSize = true, ForeColor = TextDarkColor, Cursor = Cursors.Help,
             Margin = new Padding(0, ScalePixel(4), 0, 0),
         };
+        routeInfo.RowCount = 3;
         routeInfo.Controls.Add(_bailiScoreDescription, 0, 1);
+        _chkBailiPdfStandard = new AntdUI.Checkbox
+        {
+            Text = "按百里机器人战力标准V5.0计分",
+            AutoSize = true,
+            Margin = new Padding(ScalePixel(12), ScalePixel(2), 0, 0),
+        };
+        _chkBailiPdfStandard.CheckedChanged += OnBailiPdfStandardChanged;
+        toolTip.SetToolTip(_chkBailiPdfStandard,
+            "启用后百里单件分改用 PDF 口径：只有速度词条且归不进后面九类时不计速度分；双效中攻击%不能与命中或抗性并存；输出和半肉血防不含攻击套。关闭时保持 GearAnalyzer0809。小圈名额两种口径都不计入单件分。");
+        routeInfo.Controls.Add(_chkBailiPdfStandard, 0, 2);
 
         _demandRouteColumns = new TableLayoutPanel
         {
@@ -86,6 +100,15 @@ public partial class MainForm
         layout.Controls.Add(routeInfo, 0, 1);
         layout.Controls.Add(viewport, 0, 2);
         heroesPanel.Controls.Add(layout);
+        _isLoadingSettings = true;
+        try
+        {
+            _chkBailiPdfStandard.Checked = _settings.BailiUsePdfV5;
+        }
+        finally
+        {
+            _isLoadingSettings = false;
+        }
         routeInfo.SizeChanged += (_, _) =>
         {
             _demandRouteDescription.MaximumSize = new Size(Math.Max(1, routeInfo.ClientSize.Width), 0);
@@ -187,30 +210,36 @@ public partial class MainForm
             ClearRecommendationFlow(_conversionFlowHeroes);
         }
 
+        var bailiStandard = _chkBailiPdfStandard.Checked
+            ? BailiScoringStandard.PdfV5
+            : BailiScoringStandard.Analyzer0809;
         if (info.EnhanceLevel == 15 && info.SubStats.Count == 4 && info.Level is 85 or 88 or 90)
         {
             if (compareRoutes)
             {
-                var originalBaili = BailiScoreCalculator.Evaluate(original);
-                var conversionBaili = BailiScoreCalculator.Evaluate(simulation.EffectiveInfo);
+                var originalBaili = BailiScoreCalculator.Evaluate(original, bailiStandard);
+                var conversionBaili = BailiScoreCalculator.Evaluate(simulation.EffectiveInfo, bailiStandard);
                 _bailiScoreDescription.Text =
-                    $"{BailiScoreCalculator.VersionLabel}：原方案 {originalBaili.Score:0.##}分 | 模拟 {conversionBaili.Score:0.##}分"
+                    $"{BailiScoreCalculator.Label(bailiStandard)}：原方案 {originalBaili.Score:0.##}分 | 模拟 {conversionBaili.Score:0.##}分"
                     + Environment.NewLine + "单件原始分，不等于账号计入战力；悬停查看公式";
             }
             else
             {
                 var evaluated = EquipmentEvaluationService.SelectEvaluatedInfo(info, simulation, advice);
-                var baili = BailiScoreCalculator.Evaluate(evaluated);
+                var baili = BailiScoreCalculator.Evaluate(evaluated, bailiStandard);
                 var dimensions = string.Join(" · ", baili.Dimensions.Select(d => $"{d.Dimension} {d.Score:0.##}"));
-                _bailiScoreDescription.Text = $"{BailiScoreCalculator.VersionLabel}：{baili.Score:0.##}分（{(showConversion ? conversionLabel : originalLabel)}）"
+                _bailiScoreDescription.Text = $"{BailiScoreCalculator.Label(bailiStandard)}：{baili.Score:0.##}分（{(showConversion ? conversionLabel : originalLabel)}）"
                     + Environment.NewLine + (dimensions.Length > 0 ? dimensions : "未达到分类计分门槛")
                     + Environment.NewLine + "单件原始分，不等于账号计入战力；悬停查看公式";
             }
+            var formulaStandard = bailiStandard == BailiScoringStandard.PdfV5
+                ? "按《百里机器人战力标准 V5.0》PDF 计分。只有速度词条且归不进后面九类时不计速度分；双效禁止攻击%与命中、抗性并存；输出和半肉血防不含攻击套。"
+                : "按 GearAnalyzer0809 计分。与 PDF 的速度词条、双效攻击%和攻击套归属不同。";
             toolTip.SetToolTip(_bailiScoreDescription, string.Join(Environment.NewLine,
-                BailiScoreCalculator.Evaluate(original).Dimensions.Select(d => $"{d.Dimension}／{d.Rule}：{d.Formula}"))
+                BailiScoreCalculator.Evaluate(original, bailiStandard).Dimensions.Select(d => $"{d.Dimension}／{d.Rule}：{d.Formula}"))
                 + Environment.NewLine + "同维度取最高规则，输出/坦克/双效/半肉依序互斥。"
                 + Environment.NewLine + "含未来可期原始分；未计算装备库Top名额。不影响现有强化建议。"
-                + Environment.NewLine + "按百里V5内置规则计算，与新版PDF部分限制不同。"
+                + Environment.NewLine + formulaStandard
                 + Environment.NewLine + "右三主属性已规范化，修正旧HTML英文主属性导致的分类漏计。");
         }
         else
@@ -218,6 +247,27 @@ public partial class MainForm
             _bailiScoreDescription.Text = "百里V5：仅评估85/88/90级、+15四词条装备";
             toolTip.SetToolTip(_bailiScoreDescription, null);
         }
+    }
+
+    private void OnBailiPdfStandardChanged(object? sender, AntdUI.BoolEventArgs e)
+    {
+        if (_isLoadingSettings || _syncingBailiPdf)
+            return;
+        _syncingBailiPdf = true;
+        try
+        {
+            if (_chkBailiPdfStandard != null && !ReferenceEquals(sender, _chkBailiPdfStandard))
+                _chkBailiPdfStandard.Checked = e.Value;
+            if (_chkBailiPdfStandardSettings != null && !ReferenceEquals(sender, _chkBailiPdfStandardSettings))
+                _chkBailiPdfStandardSettings.Checked = e.Value;
+        }
+        finally
+        {
+            _syncingBailiPdf = false;
+        }
+
+        SaveSettingsFromControls();
+        RefreshEquipmentEvaluation();
     }
 
     private static void ClearRecommendationFlow(FlowLayoutPanel flow)
@@ -237,6 +287,7 @@ public partial class MainForm
             _chkHeroicOnlyGambleSpeed.Checked,
             _chkSpeedSetRequiresSpeed.Checked,
             _chkCriticalNecklaceMainStatRule.Checked,
+            _chkBailiPdfStandard?.Checked ?? _chkBailiPdfStandardSettings?.Checked ?? _settings.BailiUsePdfV5,
             _chkSimulateConversionStone.Checked,
             (int)_numConversionStonePercent.Value,
             _chkConversionPreferProfileScore.Checked,

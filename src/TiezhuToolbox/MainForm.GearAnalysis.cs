@@ -54,6 +54,7 @@ public partial class MainForm
     private AntdUI.Button _btnGearLocation = null!;
     private AntdUI.Button _btnGearDiff = null!;
     private AntdUI.Button _btnGearBuried = null!;
+    private AntdUI.Button _btnGearAudit = null!;
     private GearWorkbenchSession? _gearWorkbench;
     private bool _gearBuriedBusy;
     private bool _heroGearSearchBusy;
@@ -241,11 +242,14 @@ public partial class MainForm
         _btnGearDiff.Click += (_, _) => ShowGearDiff();
         _btnGearBuried = CreateGearActionButton("闲置极品");
         _btnGearBuried.Click += async (_, _) => await ShowBuriedGemsAsync();
+        _btnGearAudit = CreateGearActionButton("库存诊断");
+        _btnGearAudit.Click += async (_, _) => await ShowGearAccountAuditAsync();
         filters.Controls.Add(_btnGearExportCsv);
         filters.Controls.Add(_btnGearExportJson);
         filters.Controls.Add(_btnGearLocation);
         filters.Controls.Add(_btnGearDiff);
         filters.Controls.Add(_btnGearBuried);
+        filters.Controls.Add(_btnGearAudit);
         AddGearLockAssistButtons(filters);
         var filterStack = new TableLayoutPanel
         {
@@ -543,6 +547,8 @@ public partial class MainForm
         _btnGearLocation.Enabled = reportReady;
         _btnGearDiff.Enabled = reportReady && _gearWorkbench != null;
         _btnGearBuried.Enabled = reportReady && !_gearBuriedBusy;
+        if (_btnGearAudit != null)
+            _btnGearAudit.Enabled = reportReady;
         UpdateGearLockAssistButtons(reportReady);
     }
 
@@ -857,7 +863,8 @@ public partial class MainForm
             lines.Add("建议：" + evaluation.Advice.Text);
             lines.Add(evaluation.Advice.Detail);
             lines.Add("");
-            lines.Add("百里评分：" + evaluation.BailiText);
+            var bailiStandard = _gearAnalysisResult?.Options.BailiUsePdfV5 == true ? "PDF V5.0" : "0809";
+            lines.Add($"百里评分（{bailiStandard}）：" + evaluation.BailiText);
             if (evaluation.BestProfile != null)
             {
                 lines.Add("");

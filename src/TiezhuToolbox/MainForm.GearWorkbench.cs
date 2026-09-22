@@ -233,6 +233,47 @@ public partial class MainForm
         }
     }
 
+    private async Task ShowGearAccountAuditAsync()
+    {
+        if (_gearAnalysisResult == null || _gearBuriedBusy)
+        {
+            UpdateStatus("请先完成装备分析");
+            return;
+        }
+
+        var result = _gearAnalysisResult;
+        var generation = _gearAnalysisGeneration;
+        _gearBuriedBusy = true;
+        SetGearAnalysisBusyUi(_gearAnalysisBusy);
+        UpdateStatus("正在统计套装分布，并比较重铸和转换石收益…");
+        try
+        {
+            var text = await Task.Run(
+                () => GearAccountAudit.Build(result.Rows, result.Options),
+                _shutdownCancellation.Token);
+            if (generation != _gearAnalysisGeneration || IsDisposed || Disposing)
+                return;
+            GearTextWindow.Show(this, "库存诊断", text);
+            UpdateStatus("已生成套装分布和重铸、转换石建议");
+        }
+        catch (OperationCanceledException)
+        {
+            if (!IsDisposed)
+                UpdateStatus("库存诊断已取消");
+        }
+        catch (Exception ex)
+        {
+            if (!IsDisposed)
+                UpdateStatus("库存诊断失败：" + ex.Message);
+        }
+        finally
+        {
+            _gearBuriedBusy = false;
+            if (!IsDisposed && !Disposing)
+                SetGearAnalysisBusyUi(_gearAnalysisBusy);
+        }
+    }
+
     private async void ShowHeroGearFromDemand(DemandHeroBuild hero)
     {
         if (_heroGearSearchBusy)
@@ -263,7 +304,28 @@ public partial class MainForm
                 result.Options.CriticalNecklaceMainStatRule));
             if (generation != _gearAnalysisGeneration || IsDisposed || Disposing)
                 return;
-            GearTextWindow.Show(this, hero.Name + " 的装备搭配", found.Text);
+            var occupied = result.Rows
+                .Where(row => row.Item.IsEquipped)
+                .Select(row => (row.Item.IngameEquippedId, Name: row.Item.EquippedHeroName ?? row.Item.IngameEquippedId))
+                .Where(item => !string.IsNullOrWhiteSpace(item.IngameEquippedId) || !string.IsNullOrWhiteSpace(item.Name))
+                .Distinct()
+                .OrderBy(item => item.Name, StringComparer.CurrentCulture)
+                .ToList();
+            var sourceKey = _gearWorkbench?.SourceKey ?? result.Import.SourceLabel;
+            HeroGearWorkshopWindow.Show(
+                this,
+                hero.Code,
+                sourceKey,
+                occupied,
+                found,
+                (mode, borrow) => HeroGearFinder.Search(
+                    hero.Code,
+                    hero.Name,
+                    hero.ComboName,
+                    result.Rows,
+                    result.Options.CriticalNecklaceMainStatRule,
+                    mode,
+                    borrow));
             UpdateStatus($"{hero.Name}：{found.FeaturedCombo} {(found.Complete ? "六件齐全" : "还有空位")}");
         }
         catch (Exception ex)

@@ -6,6 +6,19 @@ namespace TiezhuToolbox.Modules.GearScan;
 
 public readonly record struct HeroSetRequirement(string SetName, int Pieces);
 
+/// <summary>配装时怎么处理已经穿在别的英雄身上的装备。</summary>
+public enum GearBorrowMode
+{
+    /// <summary>闲置和已穿戴都参加。</summary>
+    All,
+
+    /// <summary>只用未穿戴的装备。</summary>
+    IdleOnly,
+
+    /// <summary>闲置之外，只允许借用指定英雄身上的装备。</summary>
+    BorrowHero,
+}
+
 public sealed class HeroGearPick
 {
     public EquipmentPart Part { get; init; }
@@ -13,9 +26,12 @@ public sealed class HeroGearPick
     public string? IngameId { get; init; }
     public string? SetName { get; init; }
     public bool Equipped { get; init; }
+    public string? EquippedHeroName { get; init; }
+    public string? EquippedHeroId { get; init; }
     public double MatchScore { get; init; }
     public double GearScore { get; init; }
     public string Summary { get; init; } = string.Empty;
+    public EquipmentInfo? Info { get; init; }
 }
 
 public sealed class HeroGearSearchResult
@@ -44,7 +60,9 @@ public static class HeroGearFinder
         string heroName,
         string? preferredCombo,
         IReadOnlyList<GearAnalysisRow> rows,
-        bool necklaceMainStatRule)
+        bool necklaceMainStatRule,
+        GearBorrowMode borrowMode = GearBorrowMode.All,
+        string? borrowHero = null)
     {
         var entries = FindEntries(heroCode, heroName);
         if (entries.Count == 0)
@@ -60,7 +78,8 @@ public static class HeroGearFinder
         var displayName = entries.FirstOrDefault(entry => entry.Hero.Name.Length > 0)?.Hero.Name ?? heroName;
         var usable = rows.Where(row =>
                 !row.Item.HasBlockingIssue
-                && EquipmentRules.DetectPart(row.Info.Quality) != EquipmentPart.Unknown)
+                && EquipmentRules.DetectPart(row.Info.Quality) != EquipmentPart.Unknown
+                && Allows(row, borrowMode, borrowHero))
             .ToList();
         var skipped = rows.Count - usable.Count;
         var byPart = usable.GroupBy(row => EquipmentRules.DetectPart(row.Info.Quality))
@@ -94,6 +113,7 @@ public static class HeroGearFinder
         var builder = new StringBuilder();
         builder.AppendLine(displayName);
         builder.AppendLine("从全部已分析装备中挑选，不受装备分析页当前筛选影响。");
+        builder.AppendLine(BorrowLine(borrowMode, borrowHero));
         builder.AppendLine("匹配度沿用装备分析的评价路线（含重铸预估和已开启的转换模拟）。下面列出的词条是装备当前属性，用来在游戏里对照。");
         if (skipped > 0)
             builder.AppendLine($"已跳过 {skipped} 件数据不完整或部位不明的装备。");
@@ -127,6 +147,17 @@ public static class HeroGearFinder
             }
         }
 
+        var wanted = entries.FirstOrDefault(entry =>
+            string.Equals(entry.Hero.ComboName, featured.Combo, StringComparison.Ordinal));
+        var critDesired = wanted?.Hero.Weights.GetValueOrDefault("暴击率") > 0;
+        var speedDesired = wanted?.Hero.Weights.GetValueOrDefault("速度") > 0;
+        var panel = HeroPanelEstimator.Describe(
+            entries.FirstOrDefault()?.Hero.Code,
+            featured.Picks.Where(pick => pick.Info != null).Select(pick => pick.Info!).ToList(),
+            critDesired,
+            speedDesired);
+        builder.AppendLine();
+        builder.AppendLine(panel);
         builder.AppendLine();
         builder.AppendLine("各部位当前最高散件（按这个组合的主套装权重，不要求凑成套装）");
         foreach (var pick in featured.Loose)
@@ -146,6 +177,23 @@ public static class HeroGearFinder
             Text = builder.ToString().TrimEnd(),
         };
     }
+
+    public static bool Allows(GearAnalysisRow row, GearBorrowMode mode, string? borrowHero)
+    {
+        if (mode == GearBorrowMode.All || !row.Item.IsEquipped)
+            return true;
+        if (mode != GearBorrowMode.BorrowHero || string.IsNullOrWhiteSpace(borrowHero))
+            return false;
+        return string.Equals(row.Item.IngameEquippedId, borrowHero, StringComparison.Ordinal)
+               || string.Equals(row.Item.EquippedHeroName, borrowHero, StringComparison.Ordinal);
+    }
+
+    private static string BorrowLine(GearBorrowMode mode, string? borrowHero) => mode switch
+    {
+        GearBorrowMode.IdleOnly => "占用：只用未穿戴的装备。",
+        GearBorrowMode.BorrowHero => $"占用：闲置装备，外加借用 {borrowHero} 身上的装备。",
+        _ => "占用：已穿戴的装备也参加，方案里会标出原来穿在谁身上。",
+    };
 
     /// <summary>把“速度+命中”解析成套装和件数。无法识别或超过 6 件时返回 null。</summary>
     public static IReadOnlyList<HeroSetRequirement>? ParseCombo(string comboName)
@@ -394,9 +442,12 @@ public static class HeroGearFinder
             IngameId = row.Item.IngameId,
             SetName = row.Info.SetName,
             Equipped = row.Item.IsEquipped,
+            EquippedHeroName = row.Item.EquippedHeroName,
+            EquippedHeroId = row.Item.IngameEquippedId,
             MatchScore = choice.Score,
             GearScore = row.ActualScore,
             Summary = GearPresentation.CompactSubStats(row.Info),
+            Info = row.Info,
         };
     }
 
@@ -424,9 +475,12 @@ public static class HeroGearFinder
                 continue;
             }
 
+            var occupied = pick.Equipped
+                ? "穿戴于 " + (string.IsNullOrWhiteSpace(pick.EquippedHeroName) ? pick.EquippedHeroId ?? "未知英雄" : pick.EquippedHeroName)
+                : "未穿戴";
             builder.AppendLine(
                 $"{PartLabel(pick.Part)} · {pick.Role} · {pick.SetName} · 匹配 {pick.MatchScore:0.#} · " +
-                $"实际分 {pick.GearScore:0.##} · {(pick.Equipped ? "穿戴中" : "未穿戴")} · ID {pick.IngameId}");
+                $"实际分 {pick.GearScore:0.##} · {occupied} · ID {pick.IngameId}");
             builder.AppendLine("  " + pick.Summary);
         }
     }

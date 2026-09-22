@@ -13,6 +13,7 @@ public sealed record EvaluationOptions(
     bool HeroicOnlyGambleSpeed,
     bool SpeedSetRequiresSpeed,
     bool CriticalNecklaceMainStatRule,
+    bool BailiUsePdfV5,
     bool SimulateConversionStone,
     int ConversionStonePercent,
     bool ConversionPreferProfileScore,
@@ -31,6 +32,7 @@ public sealed record EvaluationOptions(
             settings.HeroicOnlyGambleSpeed,
             settings.SpeedSetRequiresSpeed,
             settings.CriticalNecklaceMainStatRule,
+            settings.BailiUsePdfV5,
             settings.SimulateConversionStone,
             settings.ConversionStonePercent,
             settings.ConversionPreferProfileScore,
@@ -46,7 +48,8 @@ public sealed record EvaluationOptions(
                 ? $"转换石 {ConversionStonePercent}%"
                 : "不模拟转换";
             var prefer = ConversionPreferProfileScore ? " · 侧写优先" : "";
-            return $"85级左{LeftThreshold:0.##}/右{RightThreshold:0.##} · 88级{Level88Threshold:0.##} · 匹配度{MinimumDemandMatchScore:0.##} · {conversion}{prefer}";
+            var baili = BailiUsePdfV5 ? " · 百里PDF" : "";
+            return $"85级左{LeftThreshold:0.##}/右{RightThreshold:0.##} · 88级{Level88Threshold:0.##} · 匹配度{MinimumDemandMatchScore:0.##} · {conversion}{prefer}{baili}";
         }
     }
 
@@ -63,6 +66,7 @@ public sealed record EvaluationOptions(
             && HeroicOnlyGambleSpeed == other.HeroicOnlyGambleSpeed
             && SpeedSetRequiresSpeed == other.SpeedSetRequiresSpeed
             && CriticalNecklaceMainStatRule == other.CriticalNecklaceMainStatRule
+            && BailiUsePdfV5 == other.BailiUsePdfV5
             && SimulateConversionStone == other.SimulateConversionStone
             && ConversionStonePercent == other.ConversionStonePercent
             && ConversionPreferProfileScore == other.ConversionPreferProfileScore
@@ -81,6 +85,7 @@ public sealed record EvaluationOptions(
         hash.Add(HeroicOnlyGambleSpeed);
         hash.Add(SpeedSetRequiresSpeed);
         hash.Add(CriticalNecklaceMainStatRule);
+        hash.Add(BailiUsePdfV5);
         hash.Add(SimulateConversionStone);
         hash.Add(ConversionStonePercent);
         hash.Add(ConversionPreferProfileScore);
@@ -186,7 +191,11 @@ public static class EquipmentEvaluationService
             Advice = advice,
             Category = Classify(advice, reliable),
             ProfileScores = profiles,
-            Baili = bailiApplicable ? BailiScoreCalculator.Evaluate(selected) : null,
+            Baili = bailiApplicable
+                ? BailiScoreCalculator.Evaluate(selected, options.BailiUsePdfV5
+                    ? BailiScoringStandard.PdfV5
+                    : BailiScoringStandard.Analyzer0809)
+                : null,
             BailiApplicable = bailiApplicable,
             Reliable = reliable,
             ReliabilityNote = reliabilityNote,
@@ -228,6 +237,7 @@ public static class EquipmentEvaluationService
             Percent = options.ConversionStonePercent,
             PreferProfile = options.ConversionPreferProfileScore,
             NecklaceMainStatRule = options.CriticalNecklaceMainStatRule,
+            BailiPdf = options.BailiUsePdfV5,
             DisabledProfiles = options.DisabledDemandProfiles.OrderBy(value => value, StringComparer.Ordinal).ToArray(),
             DemandDataVersion = options.DemandDataVersion,
             CustomProfileVersion = options.CustomProfileVersion,

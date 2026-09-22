@@ -23,6 +23,10 @@
       <Link>Assets\HeroData\demand-profiles.json</Link>
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </None>
+    <None Include="..\..\src\TiezhuToolbox\Assets\HeroData\hero-base-stats.json">
+      <Link>Assets\HeroData\hero-base-stats.json</Link>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
   </ItemGroup>
 
 </Project>

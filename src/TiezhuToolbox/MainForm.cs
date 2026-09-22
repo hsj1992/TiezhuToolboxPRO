@@ -53,8 +53,8 @@ public partial class MainForm : Form
             Icon = _applicationIcon;
         }
 
-        InitializeTabsAndSettings();
         InitializeDemandRouteColumns();
+        InitializeTabsAndSettings();
         InitializeEquipmentCompactLayout();
         InitializeGlobalShell();
         DoubleBuffered = true;

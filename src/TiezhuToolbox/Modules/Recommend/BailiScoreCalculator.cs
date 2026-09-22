@@ -8,6 +8,13 @@ namespace TiezhuToolbox.Modules.Recommend;
 public sealed record BailiDimensionScore(string Dimension, string Rule, double Input, double Score, string Formula);
 public sealed record BailiScoreResult(double Grade, double Score, IReadOnlyList<BailiDimensionScore> Dimensions);
 
+/// <summary>百里单件分口径。默认与 GearAnalyzer0809 一致；PDF 只改单件规则，不算小圈名额。</summary>
+public enum BailiScoringStandard
+{
+    Analyzer0809,
+    PdfV5,
+}
+
 /// <summary>
 /// 百里V5单件原始分。输入必须是所选路线已完成重铸/转换预估的快照。
 /// 不计算整库 Top 名额，不用于替换强化建议、侧写加权或需求匹配。
@@ -15,7 +22,12 @@ public sealed record BailiScoreResult(double Grade, double Score, IReadOnlyList<
 public static class BailiScoreCalculator
 {
     public const string VersionLabel = "百里V5·0809口径";
-    public static BailiScoreResult Evaluate(EquipmentInfo info)
+    public const string PdfVersionLabel = "百里V5.0·PDF口径";
+
+    public static string Label(BailiScoringStandard standard)
+        => standard == BailiScoringStandard.PdfV5 ? PdfVersionLabel : VersionLabel;
+
+    public static BailiScoreResult Evaluate(EquipmentInfo info, BailiScoringStandard standard = BailiScoringStandard.Analyzer0809)
     {
         var stats = new Dictionary<string, double>();
         foreach (var sub in info.SubStats)
@@ -31,29 +43,35 @@ public static class BailiScoreCalculator
             EquipmentPart.Necklace => "neck", EquipmentPart.Ring => "ring", EquipmentPart.Boots => "boot", _ => "",
         };
         var main = NormalizeMainStat(info);
-        return EvaluateValues(DemandDatabase.Instance.FindSet(info.SetName)?.Code ?? "", slot, main, stats);
+        return EvaluateValues(DemandDatabase.Instance.FindSet(info.SetName)?.Code ?? "", slot, main, stats, standard);
     }
 
     public static BailiScoreResult EvaluateValues(string setCode, string slot, string main,
-        IReadOnlyDictionary<string, double> stats)
+        IReadOnlyDictionary<string, double> stats, BailiScoringStandard standard = BailiScoringStandard.Analyzer0809)
     {
         double Stat(string key) => stats.GetValueOrDefault(key);
         double Weighted(IEnumerable<string> keys) => keys.Sum(key => Stat(key) *
             (Config["stat_score_weights"]![key]?.GetValue<double>() ?? 0));
         var grade = Weighted(stats.Keys);
         var best = new Dictionary<string, BailiDimensionScore>();
+        var pdf = standard == BailiScoringStandard.PdfV5;
         var effect = Stat("eff") > 0 || Stat("res") > 0 || main is "命中" or "抗性"
             || setCode is "set_acc" or "set_res";
         foreach (var rule in Config["rules"]!.AsArray().OfType<JsonObject>())
         {
-            var sets = Strings(Config["set_groups"]![rule["sets"]!.GetValue<string>()]);
+            var setGroup = rule["sets"]!.GetValue<string>();
+            var sets = Strings(Config["set_groups"]![setGroup]);
             var slots = Strings(rule["slots"]);
             if ((!sets.Contains("*") && !sets.Contains(setCode))
                 || (!slots.Contains("*") && !slots.Contains(slot) && !(slots.Contains("non_boot") && slot != "boot"))
                 || (!Strings(rule["main_stats"]).Contains("*") && !Strings(rule["main_stats"]).Contains(main))) continue;
+            // PDF 的输出、半肉血防套装列没有攻击套。0809 把攻击套算了进去。
+            if (pdf && setCode == "set_att" && setGroup is "dps" or "dps_guaranteed" or "bruiser_hpdef") continue;
             if (rule["min_stats"] is JsonObject minimums && minimums.Any(pair => Stat(pair.Key) < pair.Value!.GetValue<double>())) continue;
             if (rule["requires_effect_signal"]?.GetValue<bool>() == true && !effect) continue;
-            if (rule["forbid_atk_with_effect"]?.GetValue<bool>() == true && Stat("atk_pct") > 0 && effect) continue;
+            var forbidAtk = rule["forbid_atk_with_effect"]?.GetValue<bool>() == true
+                || (pdf && rule["name"]!.GetValue<string>().StartsWith("双效", StringComparison.Ordinal));
+            if (forbidAtk && Stat("atk_pct") > 0 && effect) continue;
             var input = rule["score_source"]!.GetValue<string>() switch
             {
                 "stat" => Stat(rule["source_stat"]!.GetValue<string>()),
@@ -76,8 +94,15 @@ public static class BailiScoreCalculator
         var exclusive = Strings(Config["exclusive_dimensions"]);
         var chosen = exclusive.FirstOrDefault(best.ContainsKey);
         foreach (var dim in exclusive.Where(dim => dim != chosen)) best.Remove(dim);
+        // PDF：只有速度词条，且归不进后面九类时，速度类不计分。一速不受这条限制。
+        if (pdf && OnlySpeed(stats) && !best.Keys.Any(exclusive.Contains))
+            best.Remove("speed");
         return new(Math.Round(grade, 2), Math.Round(best.Values.Sum(v => v.Score), 2), best.Values.ToArray());
     }
+
+    private static bool OnlySpeed(IReadOnlyDictionary<string, double> stats)
+        => stats.Any(pair => pair.Key == "spd" && pair.Value > 0)
+           && stats.All(pair => pair.Value <= 0 || pair.Key == "spd");
 
     private static string? StatKey(string name, bool percent) => name switch
     {

@@ -215,7 +215,7 @@ public partial class MainForm
         strategyCard.Controls.Add(CreateSettingsNote("分数只统计副属性；右三固定攻击、生命、防御主属性会直接排除。", 18, 132, 510));
 
         var automationCard = CreateSettingsCard("settingsAutomationCard", "自动化处置规则",
-            "控制处理方式、上限、用途门槛与速度策略。", 326);
+            "控制处理方式、上限、用途门槛与速度策略。", 364);
         var automationPanel = new FlowLayoutPanel
         {
             Location = new Point(18, 72), Size = new Size(520, 40), WrapContents = false,
@@ -246,17 +246,21 @@ public partial class MainForm
         _chkCriticalNecklaceMainStatRule = CreateSettingsCheckbox("按百里类别筛选项链主属性（保留速度散件）", 18, 194, 500, true);
         _chkCriticalNecklaceMainStatRule.CheckedChanged += (_, _) => { SaveSettingsFromControls(); RefreshEquipmentEvaluation(); };
         toolTip.SetToolTip(_chkCriticalNecklaceMainStatRule, "按0809类别表筛选用途；未覆盖组合沿用需求匹配，百里分数不作为保留门槛。");
-        _chkAutoStopOnValuableEquipment = CreateSettingsCheckbox("遇到符合保留条件的装备后停止", 18, 231, 500, true);
+        _chkBailiPdfStandardSettings = CreateSettingsCheckbox("按百里机器人战力标准V5.0计分", 36, 228, 480);
+        _chkBailiPdfStandardSettings.CheckedChanged += OnBailiPdfStandardChanged;
+        toolTip.SetToolTip(_chkBailiPdfStandardSettings,
+            "百里单件分的子选项。启用后改用 PDF 口径，关闭时保持 GearAnalyzer0809。不改变装备分，也不把小圈名额算进单件分。");
+        _chkAutoStopOnValuableEquipment = CreateSettingsCheckbox("遇到符合保留条件的装备后停止", 18, 265, 500, true);
         _chkAutoStopOnValuableEquipment.CheckedChanged += (_, _) => SaveSettingsFromControls();
         _settingsRulesLabel = new Label
         {
             Name = "settingsRulesLabel",
             Text = "红装赌速度；紫装只赌速度；速度套速度规则；暴击项链规则；套装子类；右三主属性；强化分数；固定主属性；100%转换石。",
             ForeColor = E7Theme.Muted, BackColor = Color.Transparent,
-            Location = new Point(18, 267), Size = new Size(500, 42),
+            Location = new Point(18, 302), Size = new Size(500, 42),
             AutoEllipsis = true,
         };
-        automationCard.Controls.AddRange(new Control[] { _chkHeroicOnlyGambleSpeed, _chkSpeedSetRequiresSpeed, _chkCriticalNecklaceMainStatRule, _chkAutoStopOnValuableEquipment, _settingsRulesLabel });
+        automationCard.Controls.AddRange(new Control[] { _chkHeroicOnlyGambleSpeed, _chkSpeedSetRequiresSpeed, _chkCriticalNecklaceMainStatRule, _chkBailiPdfStandardSettings, _chkAutoStopOnValuableEquipment, _settingsRulesLabel });
 
         var conversionCard = CreateSettingsCard("settingsConversionCard", "转换石模拟器",
             "仅对 +15 四词条装备模拟上级转换石结果。", 204);
@@ -801,6 +805,10 @@ public partial class MainForm
             _chkHeroicOnlyGambleSpeed.Checked = _settings.HeroicOnlyGambleSpeed;
             _chkSpeedSetRequiresSpeed.Checked = _settings.SpeedSetRequiresSpeed;
             _chkCriticalNecklaceMainStatRule.Checked = _settings.CriticalNecklaceMainStatRule;
+            if (_chkBailiPdfStandardSettings != null)
+                _chkBailiPdfStandardSettings.Checked = _settings.BailiUsePdfV5;
+            if (_chkBailiPdfStandard != null)
+                _chkBailiPdfStandard.Checked = _settings.BailiUsePdfV5;
             _chkSimulateConversionStone.Checked = _settings.SimulateConversionStone;
             _numConversionStonePercent.Value = _settings.ConversionStonePercent;
             _chkConversionPreferProfileScore.Checked = _settings.ConversionPreferProfileScore;
@@ -844,6 +852,8 @@ public partial class MainForm
         _settings.HeroicOnlyGambleSpeed = _chkHeroicOnlyGambleSpeed.Checked;
         _settings.SpeedSetRequiresSpeed = _chkSpeedSetRequiresSpeed.Checked;
         _settings.CriticalNecklaceMainStatRule = _chkCriticalNecklaceMainStatRule.Checked;
+        _settings.BailiUsePdfV5 = _chkBailiPdfStandard?.Checked == true
+            || _chkBailiPdfStandardSettings?.Checked == true;
         _settings.SimulateConversionStone = _chkSimulateConversionStone.Checked;
         _settings.ConversionStonePercent = (int)_numConversionStonePercent.Value;
         _settings.ConversionPreferProfileScore = _chkConversionPreferProfileScore.Checked;
@@ -893,6 +903,7 @@ public partial class MainForm
         _settings.HeroicOnlyGambleSpeed = defaults.HeroicOnlyGambleSpeed;
         _settings.SpeedSetRequiresSpeed = defaults.SpeedSetRequiresSpeed;
         _settings.CriticalNecklaceMainStatRule = defaults.CriticalNecklaceMainStatRule;
+        _settings.BailiUsePdfV5 = defaults.BailiUsePdfV5;
         _settings.SimulateConversionStone = defaults.SimulateConversionStone;
         _settings.ConversionStonePercent = defaults.ConversionStonePercent;
         _settings.ConversionPreferProfileScore = defaults.ConversionPreferProfileScore;
