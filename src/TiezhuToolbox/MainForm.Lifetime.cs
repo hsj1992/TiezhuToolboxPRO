@@ -38,6 +38,10 @@ public partial class MainForm
         _waitingForShutdown = true;
         _shutdownRequested = true;
         Enabled = false;
+        _suppressOverlayPersist = true;
+        _overlayTimer?.Stop();
+        if (_overlay is { IsDisposed: false })
+            _overlay.Close();
         continuousRecognitionTimer.Stop();
         _shellTimer?.Stop();
         if (_registeredRecognitionHotKey != Keys.None)

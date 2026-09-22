@@ -8,7 +8,7 @@ namespace TiezhuToolbox;
 /// <summary>软件设置。新增字段必须提供兼容旧文件的默认值。</summary>
 public class AppSettings
 {
-    public const int CurrentVersion = 15;
+    public const int CurrentVersion = 16;
 
     public int Version { get; set; } = CurrentVersion;
     public decimal LeftThreshold { get; set; } = 24;
@@ -48,6 +48,12 @@ public class AppSettings
     public List<string> DisabledDemandProfiles { get; set; } = new();
     public int StarForgeMaximumChanges { get; set; } = 100;
     public List<StarForgeTargetSetting> StarForgeTargets { get; set; } = CreateDefaultStarForgeTargets();
+    /// <summary>练度预设。旧设置文件没有该字段时按中坚冲分，不改已保存的分数门槛。</summary>
+    public Modules.Recommend.ProgressionPreset ProgressionPreset { get; set; } = Modules.Recommend.ProgressionPreset.Standard;
+    /// <summary>下次启动是否恢复迷你悬浮窗。</summary>
+    public bool OverlayEnabled { get; set; }
+    public int? OverlayLeft { get; set; }
+    public int? OverlayTop { get; set; }
 
     public static AppSettings CreateDefault() => new();
 
@@ -81,6 +87,8 @@ public class AppSettings
             GearScanMinimumEnhance = 6;
         if (!Enum.IsDefined(GearScanHeroFilterMode))
             GearScanHeroFilterMode = GearScanHeroFilter.All;
+        if (!Enum.IsDefined(ProgressionPreset))
+            ProgressionPreset = Modules.Recommend.ProgressionPreset.Standard;
         DisabledDemandProfiles ??= new List<string>();
         DisabledDemandProfiles = DisabledDemandProfiles
             .Where(key => !string.IsNullOrWhiteSpace(key))

@@ -201,7 +201,8 @@ public static class GearVaultMiner
             return "需求数据未加载";
         var info = row.Evaluation?.SelectedInfo ?? row.Info;
         var matches = SetProfileMatcher.Match(
-            info, 1, options.DisabledDemandProfiles, options.CriticalNecklaceMainStatRule);
+            info, 1, options.DisabledDemandProfiles, options.CriticalNecklaceMainStatRule,
+            ProgressionPolicy.For(options.ProgressionPreset).OffStatPenaltyScale);
         var heroes = matches.FirstOrDefault()?.Heroes
             .Where(hero => hero.Score > 0)
             .Take(3)

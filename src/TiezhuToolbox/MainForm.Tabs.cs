@@ -24,6 +24,9 @@ public partial class MainForm
     private bool _isCheckingUpdate;
     private Label lblCurrentDevice = null!;
     private Label lblAdbAddress = null!;
+    private AntdUI.Select? _comboProgressionPreset;
+    private AntdUI.Select? _comboProgressionPresetEquip;
+    private AntdUI.Button? _btnCompactOverlay;
 
     private bool IsEquipmentTabActive => _mainTabs.SelectedTab == _equipmentTab;
 
@@ -193,9 +196,24 @@ public partial class MainForm
         };
 
         var strategyCard = CreateSettingsCard("settingsStrategyCard", "强化阶梯与阈值",
-            "85级左/右件每跳 +6，88/90级每跳 +7。", 204);
+            "一键切换练度。中坚冲分保持现行标准，之后仍可手调数字。", 248);
+        _comboProgressionPreset = new AntdUI.Select
+        {
+            Name = "comboProgressionPreset",
+            List = true,
+            Location = new Point(18, 74),
+            Size = new Size(220, 34),
+            Radius = 6,
+            ColorScheme = AntdUI.TAMode.Dark,
+            BackColor = E7Theme.Raised,
+            ForeColor = E7Theme.Text,
+        };
+        FillPresetCombo(_comboProgressionPreset);
+        _comboProgressionPreset.SelectedIndexChanged += OnProgressionPresetChanged;
+        toolTip.SetToolTip(_comboProgressionPreset, "萌新开荒放宽门槛，优先主属性正确的 85 级过渡装；中坚冲分是现行标准，重铸预测 ≥ 65；传奇顶峰提高速度和有效分。切换会写入推荐数字，速度套规则保持不变。");
+        strategyCard.Controls.Add(_comboProgressionPreset);
         thresholdPanel.Dock = DockStyle.None;
-        thresholdPanel.Location = new Point(18, 78);
+        thresholdPanel.Location = new Point(18, 118);
         thresholdPanel.Size = new Size(520, 40);
         thresholdPanel.AutoSize = false;
         thresholdPanel.WrapContents = false;
@@ -212,7 +230,7 @@ public partial class MainForm
         }
         StyleDarkInput(numLeftThreshold); StyleDarkInput(numRightThreshold); StyleDarkInput(numLevel88Threshold);
         strategyCard.Controls.Add(thresholdPanel);
-        strategyCard.Controls.Add(CreateSettingsNote("分数只统计副属性；右三固定攻击、生命、防御主属性会直接排除。", 18, 132, 510));
+        strategyCard.Controls.Add(CreateSettingsNote("分数只统计副属性。开荒放宽歪词条；顶峰会直接放弃低速且低泛用的装备。", 18, 172, 510));
 
         var automationCard = CreateSettingsCard("settingsAutomationCard", "自动化处置规则",
             "控制处理方式、上限、用途门槛与速度策略。", 364);
@@ -296,7 +314,7 @@ public partial class MainForm
         chkContinuousRecognition.ForeColor = E7Theme.Text;
         StyleDarkInput(numRecognitionInterval);
         recognitionCard.Controls.Add(recognitionSettingsPanel);
-        recognitionCard.Controls.Add(CreateSettingsNote("持续识别会按设定间隔重新截取画面；切换页签后自动暂停。", 18, 132, 510));
+        recognitionCard.Controls.Add(CreateSettingsNote("持续识别会进入转换界面。悬浮窗只读轮询当前画面，不点击游戏。", 18, 132, 510));
 
         var aboutCard = CreateSettingsCard("settingsAboutCard", "关于与版本更新",
             "查看版本、项目主页，或恢复全部默认设置。", 204);
@@ -813,6 +831,8 @@ public partial class MainForm
             _numConversionStonePercent.Value = _settings.ConversionStonePercent;
             _chkConversionPreferProfileScore.Checked = _settings.ConversionPreferProfileScore;
             _numStarForgeMaximumChanges.Value = _settings.StarForgeMaximumChanges;
+            SelectPresetCombo(_comboProgressionPreset, _settings.ProgressionPreset);
+            SelectPresetCombo(_comboProgressionPresetEquip, _settings.ProgressionPreset);
             for (var i = 0; i < _starForgeRows.Count; i++)
             {
                 var setting = _settings.StarForgeTargets[i];
@@ -909,12 +929,17 @@ public partial class MainForm
         _settings.ConversionPreferProfileScore = defaults.ConversionPreferProfileScore;
         _settings.StarForgeMaximumChanges = defaults.StarForgeMaximumChanges;
         _settings.StarForgeTargets = defaults.StarForgeTargets;
+        _settings.ProgressionPreset = defaults.ProgressionPreset;
+        _settings.OverlayEnabled = false;
+        _settings.OverlayLeft = null;
+        _settings.OverlayTop = null;
         _disabledDemandProfiles.Clear();
         _settings.DisabledDemandProfiles.Clear();
         LoadSettingsIntoControls();
         RefreshGearAnalysisOptionsLabel();
         _demandBrowserControl.RefreshProfiles();
         SaveSettingsFromControls();
+        CloseCompactOverlay();
         ApplyRecognitionAvailability(showHotKeySuccess: false);
         RefreshEquipmentEvaluation();
         UpdateStatus("软件设置已恢复默认");
@@ -965,10 +990,14 @@ public partial class MainForm
     private void ApplyRecognitionAvailability(bool showHotKeySuccess)
     {
         ApplyAdbControlAvailability();
+        var overlayPolling = IsOverlayOpen && !_shutdownRequested && !IsAutomationRunning;
+        if (_overlayTimer != null)
+            _overlayTimer.Enabled = overlayPolling;
         continuousRecognitionTimer.Enabled = !_shutdownRequested && IsEquipmentTabActive
                                              && !IsAutomationRunning
-                                             && chkContinuousRecognition.Checked;
-        if (_shutdownRequested || !IsEquipmentTabActive || IsAutomationRunning)
+                                             && chkContinuousRecognition.Checked
+                                             && !overlayPolling;
+        if (_shutdownRequested || IsAutomationRunning || (!IsEquipmentTabActive && !IsOverlayOpen))
         {
             _continuousFrameGate.Invalidate();
             if (_registeredRecognitionHotKey != Keys.None)

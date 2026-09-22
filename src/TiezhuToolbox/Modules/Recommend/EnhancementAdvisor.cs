@@ -49,7 +49,6 @@ public record EnhanceAdviceResult(EnhanceAdvice Advice, string Text, string Deta
 /// </summary>
 public static class EnhancementAdvisor
 {
-    private const double ReforgeScoreThreshold = 65;
     public const double DefaultMinimumDemandMatchScore = 70;
 
     /// <summary>分数阶梯：强化档位上限（不含）→ 相对阈值的加分。</summary>
@@ -91,6 +90,7 @@ public static class EnhancementAdvisor
     /// <param name="simulateConversionStone">+15 未转换装备是否按 100% 转换石朝装等最高方向模拟一条副属性。</param>
     /// <param name="conversionPreferProfileScore">转换模拟是否以侧写（需求子类）加权分为主排序键。</param>
     /// <param name="precomputedConversion">可复用的模拟结果，调用方须确保其装备快照和模拟设置与本次相同。</param>
+    /// <param name="progression">练度策略。省略时按中坚冲分，与原先的重铸 65 分和速度阶梯一致。</param>
     public static EnhanceAdviceResult Analyze(
         EquipmentInfo info,
         double leftThreshold,
@@ -104,14 +104,16 @@ public static class EnhancementAdvisor
         bool simulateConversionStone = false,
         bool conversionPreferProfileScore = false,
         ConversionSimulation? precomputedConversion = null,
-        int conversionStonePercent = 100)
+        int conversionStonePercent = 100,
+        ProgressionPolicy? progression = null)
     {
+        progression ??= ProgressionPolicy.Standard;
         var simulation = precomputedConversion ?? ConversionStoneSimulator.Evaluate(
             info, simulateConversionStone, conversionPreferProfileScore, disabledDemandProfiles,
-            conversionStonePercent, criticalNecklaceMainStatRule);
+            conversionStonePercent, criticalNecklaceMainStatRule, progression.OffStatPenaltyScale);
         var result = AnalyzeEffective(info, leftThreshold, rightThreshold, level88Threshold,
             minimumDemandMatchScore, heroicOnlyGambleSpeed, speedSetRequiresSpeed,
-            criticalNecklaceMainStatRule, disabledDemandProfiles, simulation);
+            criticalNecklaceMainStatRule, disabledDemandProfiles, simulation, progression);
         if (!simulation.Applied)
             return result;
 
@@ -120,7 +122,7 @@ public static class EnhancementAdvisor
         var originalResult = AnalyzeEffective(info, leftThreshold, rightThreshold, level88Threshold,
             minimumDemandMatchScore, heroicOnlyGambleSpeed, speedSetRequiresSpeed,
             criticalNecklaceMainStatRule, disabledDemandProfiles,
-            new ConversionSimulation(true, original, original.Score, string.Empty));
+            new ConversionSimulation(true, original, original.Score, string.Empty), progression);
         var originalLabel = info.Level == 85 ? "仅重铸、不转换" : "保持当前、不再转换";
         var comparison = $"{originalLabel}分数 {original.Score:0.##}；"
             + $"不转换方案：{originalResult.Text}（{originalResult.Detail}）";
@@ -163,7 +165,7 @@ public static class EnhancementAdvisor
         EquipmentInfo info, double leftThreshold, double rightThreshold, double level88Threshold,
         double minimumDemandMatchScore, bool heroicOnlyGambleSpeed, bool speedSetRequiresSpeed,
         bool criticalNecklaceMainStatRule, IReadOnlySet<string>? disabledDemandProfiles,
-        ConversionSimulation simulation)
+        ConversionSimulation simulation, ProgressionPolicy progression)
     {
         minimumDemandMatchScore = Math.Clamp(minimumDemandMatchScore, 0, 100);
         var part = EquipmentRules.DetectPart(info.Quality);
@@ -195,7 +197,7 @@ public static class EnhancementAdvisor
         var isLegendary = info.Quality.StartsWith("传说", StringComparison.Ordinal);
         var isHeroic = info.Quality.StartsWith("英雄", StringComparison.Ordinal);
         if (heroicOnlyGambleSpeed && isHeroic)
-            return HeroicSpeedOnlyLadder(part, GetSpeed(info), enhance, useKeepLadder);
+            return HeroicSpeedOnlyLadder(part, GetSpeed(info), enhance, useKeepLadder, progression);
 
         var threshold = useKeepLadder
             ? level88Threshold
@@ -206,14 +208,18 @@ public static class EnhancementAdvisor
         if (part is EquipmentPart.Weapon or EquipmentPart.Helm or EquipmentPart.Armor)
         {
             var speed = GetSpeed(info);
-            var leftScoreAdvice = ScoreLadder(score, reforgedScore, enhance, threshold, useKeepLadder);
+            var leftScoreAdvice = ScoreLadder(score, reforgedScore, enhance, threshold, useKeepLadder, progression);
             if (leftScoreAdvice != null)
                 return ApplyHeroMatchGate(
                     info, leftScoreAdvice, speed, enhance, minimumDemandMatchScore, isLegendary,
-                    criticalNecklaceMainStatRule, disabledDemandProfiles);
+                    criticalNecklaceMainStatRule, disabledDemandProfiles, progression);
+
+            var transitional = TransitionalAdvice(info, part, score, enhance, threshold, useKeepLadder, progression);
+            if (transitional != null)
+                return transitional;
 
             return SpeedLadder(speed, enhance, useKeepLadder, isLegendary,
-                GiveUpDetail(score, reforgedScore, enhance, threshold, useKeepLadder));
+                GiveUpDetail(score, reforgedScore, enhance, threshold, useKeepLadder, progression), progression);
         }
 
         // 项链/戒指的固定值主属性通常应放弃，但速度达标时仍可作为速度散件继续赌。
@@ -221,7 +227,7 @@ public static class EnhancementAdvisor
         {
             if (part is EquipmentPart.Necklace or EquipmentPart.Ring)
             {
-                var speedOffPiece = SpeedOffPieceLadder(GetSpeed(info), enhance, useKeepLadder, isLegendary);
+                var speedOffPiece = SpeedOffPieceLadder(GetSpeed(info), enhance, useKeepLadder, isLegendary, progression);
                 if (speedOffPiece != null)
                     return speedOffPiece;
             }
@@ -230,23 +236,28 @@ public static class EnhancementAdvisor
                 "固定值主属性，建议放弃", $"右三件主属性为固定{info.MainStatName}，收益过低");
         }
 
-        var byScore = ScoreLadder(score, reforgedScore, enhance, threshold, useKeepLadder);
+        var byScore = ScoreLadder(score, reforgedScore, enhance, threshold, useKeepLadder, progression);
         if (byScore != null)
             return ApplyHeroMatchGate(
                 info, byScore, GetSpeed(info), enhance, minimumDemandMatchScore, isLegendary,
-                criticalNecklaceMainStatRule, disabledDemandProfiles);
+                criticalNecklaceMainStatRule, disabledDemandProfiles, progression);
+
+        var rightTransitional = TransitionalAdvice(info, part, score, enhance, threshold, useKeepLadder, progression);
+        if (rightTransitional != null)
+            return rightTransitional;
 
         if (part is EquipmentPart.Necklace or EquipmentPart.Ring)
             return SpeedLadder(GetSpeed(info), enhance, useKeepLadder, isLegendary,
-                GiveUpDetail(score, reforgedScore, enhance, threshold, useKeepLadder));
+                GiveUpDetail(score, reforgedScore, enhance, threshold, useKeepLadder, progression), progression);
 
-        return new EnhanceAdviceResult(EnhanceAdvice.GiveUp, "分数过低，建议放弃",
-            GiveUpDetail(score, reforgedScore, enhance, threshold, useKeepLadder));
+        return GiveUp("分数过低，建议放弃",
+            GiveUpDetail(score, reforgedScore, enhance, threshold, useKeepLadder, progression), progression);
     }
 
     /// <summary>分数阶梯：达标返回继续强化/建议重铸，当前档位不达标返回 null。</summary>
     private static EnhanceAdviceResult? ScoreLadder(
-        double score, double reforgedScore, int enhance, double threshold, bool useKeepLadder)
+        double score, double reforgedScore, int enhance, double threshold, bool useKeepLadder,
+        ProgressionPolicy progression)
     {
         var steps = useKeepLadder ? Level88ScoreSteps : ScoreSteps;
         foreach (var (cap, offset) in steps)
@@ -267,10 +278,36 @@ public static class EnhancementAdvisor
                     "建议保留", $"装备不可重铸，最终分数 {score:0.##} ≥ {threshold + 35:0.##}")
                 : null;
 
-        return enhance == 15 && reforgedScore >= ReforgeScoreThreshold
+        return enhance == 15 && reforgedScore >= progression.ReforgeScoreThreshold
             ? new EnhanceAdviceResult(EnhanceAdvice.Reforge,
-                "建议重铸", $"预计重铸分数 {reforgedScore:0.##} ≥ {ReforgeScoreThreshold:0.##}")
+                "建议重铸", $"预计重铸分数 {reforgedScore:0.##} ≥ {progression.ReforgeScoreThreshold:0.##}")
             : null;
+    }
+
+    /// <summary>开荒期：主属性正确、分数达到当前档位六成时，仍当作 85 级过渡装继续强化。</summary>
+    private static EnhanceAdviceResult? TransitionalAdvice(
+        EquipmentInfo info, EquipmentPart part, double score, int enhance, double threshold,
+        bool useKeepLadder, ProgressionPolicy progression)
+    {
+        if (!progression.PreferCorrectMainTransitional || info.Level != 85 || enhance >= 15)
+            return null;
+        if (part is EquipmentPart.Necklace or EquipmentPart.Ring or EquipmentPart.Boots
+            && EquipmentRules.NormalizeMainStat(info) == null)
+            return null;
+
+        var steps = useKeepLadder ? Level88ScoreSteps : ScoreSteps;
+        foreach (var (cap, offset) in steps)
+        {
+            if (enhance >= cap)
+                continue;
+            var required = threshold + offset;
+            if (score < required * ProgressionPolicy.TransitionalScoreRatio)
+                return null;
+            return new EnhanceAdviceResult(EnhanceAdvice.Continue, "主属性正确，可作过渡",
+                $"85 级过渡：分数 {score:0.##} 达到 +{cap} 前要求 {required:0.##} 的 {ProgressionPolicy.TransitionalScoreRatio:0%}，主属性可用");
+        }
+
+        return null;
     }
 
     /// <summary>
@@ -285,10 +322,11 @@ public static class EnhancementAdvisor
         double minimumDemandMatchScore,
         bool allowOneMiss,
         bool criticalNecklaceMainStatRule,
-        IReadOnlySet<string>? disabledDemandProfiles)
+        IReadOnlySet<string>? disabledDemandProfiles,
+        ProgressionPolicy progression)
     {
         // 速度散件不依赖某个输出/坦克用途，不能被该用途的主属性要求否决。
-        if (HasSpeedPotential(speed, enhance, allowOneMiss))
+        if (HasSpeedPotential(speed, enhance, allowOneMiss, progression))
             return EquipmentRules.DetectPart(info.Quality) == EquipmentPart.Necklace
                 ? scoreAdvice with { Detail = scoreAdvice.Detail + $"；速度 {speed} 达到当前档位要求，可作速度散件" }
                 : scoreAdvice;
@@ -299,7 +337,8 @@ public static class EnhancementAdvisor
         // 分数达标门槛只关心最佳子类与项链主属性适配，走轻量评分入口，不生成英雄配装列表。
         var scoredProfiles = SetProfileMatcher.ScoreProfiles(
             info, top: int.MaxValue, disabledProfileKeys: disabledDemandProfiles,
-            necklaceMainStatRule: criticalNecklaceMainStatRule);
+            necklaceMainStatRule: criticalNecklaceMainStatRule,
+            offStatPenaltyScale: progression.OffStatPenaltyScale);
         var bestMatch = scoredProfiles.FirstOrDefault();
         var isFilteredNecklace = criticalNecklaceMainStatRule
             && EquipmentRules.DetectPart(info.Quality) == EquipmentPart.Necklace;
@@ -321,14 +360,15 @@ public static class EnhancementAdvisor
         if (isFilteredNecklace)
         {
             var unfiltered = SetProfileMatcher.ScoreProfiles(info, top: 1,
-                disabledProfileKeys: disabledDemandProfiles).FirstOrDefault();
+                disabledProfileKeys: disabledDemandProfiles,
+                offStatPenaltyScale: progression.OffStatPenaltyScale).FirstOrDefault();
             if (unfiltered != null && MainStatCompatibility(info, unfiltered) is { IsAllowed: false } compatibility)
                 return new EnhanceAdviceResult(EnhanceAdvice.GiveUp, "项链无适配用途，建议放弃",
                     $"{compatibility.Detail}；其他用途：{matchDetail}；速度 {speed} 未达当前强化档位要求");
         }
 
-        return new EnhanceAdviceResult(EnhanceAdvice.GiveUp,
-            "匹配度过低，建议放弃", $"{matchDetail}，且速度 {speed} 未达当前强化档位要求");
+        return GiveUp(progression.CullLowSpeedLowVersatility ? "低速低泛用，建议放弃" : "匹配度过低，建议放弃",
+            $"{matchDetail}，且速度 {speed} 未达当前强化档位要求", progression, alreadyCulled: true);
     }
 
     private static NecklaceMainStatCompatibility? MainStatCompatibility(
@@ -359,70 +399,75 @@ public static class EnhancementAdvisor
     }
 
     /// <summary>副属性速度是否达到当前强化档位的速度潜质要求。</summary>
-    private static bool HasSpeedPotential(int speed, int enhance, bool allowOneMiss)
+    private static bool HasSpeedPotential(int speed, int enhance, bool allowOneMiss, ProgressionPolicy progression)
     {
         foreach (var (cap, required) in GetSpeedSteps(allowOneMiss))
         {
             if (enhance < cap)
-                return speed >= required;
+                return speed >= StepSpeed(required, progression);
         }
 
-        return enhance == 15 && speed >= 15;
+        return enhance == 15 && speed >= progression.Plus15SpeedRequirement;
     }
 
     /// <summary>赌速度阶梯：速度达标返回继续赌速度/建议重铸，否则建议放弃。</summary>
     private static EnhanceAdviceResult SpeedLadder(
-        int speed, int enhance, bool useKeepLadder, bool allowOneMiss, string giveUpDetail)
+        int speed, int enhance, bool useKeepLadder, bool allowOneMiss, string giveUpDetail,
+        ProgressionPolicy progression)
     {
         foreach (var (cap, required) in GetSpeedSteps(allowOneMiss))
         {
             if (enhance < cap)
             {
-                return speed >= required
+                var needed = StepSpeed(required, progression);
+                return speed >= needed
                     ? new EnhanceAdviceResult(EnhanceAdvice.GambleSpeed,
-                        "继续赌速度", $"分数不足，但速度 {speed} ≥ {required}（强化 +{cap} 前要求）")
-                    : new EnhanceAdviceResult(EnhanceAdvice.GiveUp, "分数过低，建议放弃", giveUpDetail);
+                        "继续赌速度", $"分数不足，但速度 {speed} ≥ {needed}（强化 +{cap} 前要求）")
+                    : GiveUp("分数过低，建议放弃", giveUpDetail, progression);
             }
         }
 
-        if (enhance == 15 && useKeepLadder && speed >= 15)
+        var plus15 = progression.Plus15SpeedRequirement;
+        if (enhance == 15 && useKeepLadder && speed >= plus15)
             return new EnhanceAdviceResult(EnhanceAdvice.Keep,
-                "建议保留", $"装备不可重铸，分数不足但速度 {speed} ≥ 15");
+                "建议保留", $"装备不可重铸，分数不足但速度 {speed} ≥ {plus15}");
 
-        return enhance == 15 && speed >= 15
+        return enhance == 15 && speed >= plus15
             ? new EnhanceAdviceResult(EnhanceAdvice.Reforge,
-                "建议重铸", $"分数不足，但速度 {speed} ≥ 15，值得重铸")
-            : new EnhanceAdviceResult(EnhanceAdvice.GiveUp, "分数过低，建议放弃", giveUpDetail);
+                "建议重铸", $"分数不足，但速度 {speed} ≥ {plus15}，值得重铸")
+            : GiveUp("分数过低，建议放弃", giveUpDetail, progression);
     }
 
     /// <summary>固定值主属性项链/戒指的速度散件例外：速度达标返回建议，否则仍按固定主属性淘汰。</summary>
     private static EnhanceAdviceResult? SpeedOffPieceLadder(
-        int speed, int enhance, bool useKeepLadder, bool allowOneMiss)
+        int speed, int enhance, bool useKeepLadder, bool allowOneMiss, ProgressionPolicy progression)
     {
         foreach (var (cap, required) in GetSpeedSteps(allowOneMiss))
         {
             if (enhance < cap)
             {
-                return speed >= required
+                var needed = StepSpeed(required, progression);
+                return speed >= needed
                     ? new EnhanceAdviceResult(EnhanceAdvice.GambleSpeed,
-                        "继续赌速度", $"固定值主属性仅作速度散件，速度 {speed} ≥ {required}（强化 +{cap} 前要求）")
+                        "继续赌速度", $"固定值主属性仅作速度散件，速度 {speed} ≥ {needed}（强化 +{cap} 前要求）")
                     : null;
             }
         }
 
-        if (enhance == 15 && useKeepLadder && speed >= 15)
+        var plus15 = progression.Plus15SpeedRequirement;
+        if (enhance == 15 && useKeepLadder && speed >= plus15)
             return new EnhanceAdviceResult(EnhanceAdvice.Keep,
-                "建议保留", $"不可重铸的固定值主属性装备仅作速度散件，速度 {speed} ≥ 15");
+                "建议保留", $"不可重铸的固定值主属性装备仅作速度散件，速度 {speed} ≥ {plus15}");
 
-        return enhance == 15 && speed >= 15
+        return enhance == 15 && speed >= plus15
             ? new EnhanceAdviceResult(EnhanceAdvice.Reforge,
-                "建议重铸", $"固定值主属性仅作速度散件，速度 {speed} ≥ 15，值得重铸")
+                "建议重铸", $"固定值主属性仅作速度散件，速度 {speed} ≥ {plus15}，值得重铸")
             : null;
     }
 
     /// <summary>英雄装备开启“只赌速度”后，鞋子直接放弃，其余部位绕过分数、匹配度和主属性规则。</summary>
     private static EnhanceAdviceResult HeroicSpeedOnlyLadder(
-        EquipmentPart part, int speed, int enhance, bool useKeepLadder)
+        EquipmentPart part, int speed, int enhance, bool useKeepLadder, ProgressionPolicy progression)
     {
         if (part == EquipmentPart.Boots)
             return new EnhanceAdviceResult(EnhanceAdvice.GiveUp,
@@ -432,25 +477,36 @@ public static class EnhancementAdvisor
         {
             if (enhance < cap)
             {
-                return speed >= required
+                var needed = StepSpeed(required, progression);
+                return speed >= needed
                     ? new EnhanceAdviceResult(EnhanceAdvice.GambleSpeed,
-                        "紫装继续赌速度", $"紫装只赌速度：速度 {speed} ≥ {required}（强化 +{cap} 前要求）")
+                        "紫装继续赌速度", $"紫装只赌速度：速度 {speed} ≥ {needed}（强化 +{cap} 前要求）")
                     : new EnhanceAdviceResult(EnhanceAdvice.GiveUp,
-                        "紫装速度不达标，建议放弃", $"紫装只赌速度：速度 {speed} < {required}（强化 +{cap} 前要求）");
+                        "紫装速度不达标，建议放弃", $"紫装只赌速度：速度 {speed} < {needed}（强化 +{cap} 前要求）");
             }
         }
 
-        if (enhance == 15 && useKeepLadder && speed >= 15)
+        var plus15 = progression.Plus15SpeedRequirement;
+        if (enhance == 15 && useKeepLadder && speed >= plus15)
             return new EnhanceAdviceResult(EnhanceAdvice.Keep,
-                "建议保留", $"紫装只赌速度：装备不可重铸，最终速度 {speed} ≥ 15");
+                "建议保留", $"紫装只赌速度：装备不可重铸，最终速度 {speed} ≥ {plus15}");
 
-        if (enhance == 15 && speed >= 15)
+        if (enhance == 15 && speed >= plus15)
             return new EnhanceAdviceResult(EnhanceAdvice.Reforge,
-                "建议重铸", $"紫装只赌速度：最终速度 {speed} ≥ 15，值得重铸");
+                "建议重铸", $"紫装只赌速度：最终速度 {speed} ≥ {plus15}，值得重铸");
 
         return new EnhanceAdviceResult(EnhanceAdvice.GiveUp,
-            "紫装速度不达标，建议放弃", $"紫装只赌速度：最终速度 {speed} < 15");
+            "紫装速度不达标，建议放弃", $"紫装只赌速度：最终速度 {speed} < {plus15}");
     }
+
+    private static int StepSpeed(int required, ProgressionPolicy progression)
+        => progression.SpeedStepBonus == 0 ? required : Math.Max(1, required + progression.SpeedStepBonus);
+
+    private static EnhanceAdviceResult GiveUp(
+        string text, string detail, ProgressionPolicy progression, bool alreadyCulled = false)
+        => new(EnhanceAdvice.GiveUp,
+            !alreadyCulled && progression.CullLowSpeedLowVersatility ? "低速低泛用，建议放弃" : text,
+            detail);
 
     private static (int LevelCap, int Speed)[] GetSpeedSteps(bool allowOneMiss)
         => allowOneMiss ? LegendarySpeedSteps : StrictSpeedSteps;
@@ -471,10 +527,11 @@ public static class EnhancementAdvisor
     }
 
     private static string GiveUpDetail(
-        double score, double reforgedScore, int enhance, double threshold, bool useKeepLadder)
+        double score, double reforgedScore, int enhance, double threshold, bool useKeepLadder,
+        ProgressionPolicy progression)
         => enhance == 15 && useKeepLadder
             ? $"装备不可重铸，最终分数 {score:0.##} < {threshold + 35:0.##}，速度也未达标"
             : enhance == 15
-            ? $"预计重铸分数 {reforgedScore:0.##} < {ReforgeScoreThreshold:0.##}，速度也未达标"
+            ? $"预计重铸分数 {reforgedScore:0.##} < {progression.ReforgeScoreThreshold:0.##}，速度也未达标"
             : $"分数 {score:0.##} 未达当前强化档位要求，速度也未达标";
 }

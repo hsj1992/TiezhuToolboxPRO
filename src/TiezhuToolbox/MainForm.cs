@@ -71,6 +71,8 @@ public partial class MainForm : Form
         if (IsDisposed || Disposing)
             return;
         ApplyRecognitionAvailability(showHotKeySuccess: false);
+        if (_settings.OverlayEnabled)
+            OpenCompactOverlay();
         await AutoConnectSavedAddressesAsync();
     }
 
@@ -222,6 +224,7 @@ public partial class MainForm : Form
         if (_isUpdatingDeviceList)
             return;
         SyncAddressWithSelectedDevice();
+        SyncOverlayDevice();
         _continuousFrameGate.Invalidate();
         UpdateStatus(GetDeviceListStatus());
     }
@@ -720,13 +723,13 @@ public partial class MainForm : Form
         if (_isLoadingSettings || _isUpdatingHotKeySelection)
             return;
         SaveSettingsFromControls();
-        if (IsHandleCreated && IsEquipmentTabActive)
+        if (IsHandleCreated && ShouldRegisterRecognitionHotKey())
             RegisterSelectedRecognitionHotKey(showSuccess: true);
     }
 
     private void RegisterSelectedRecognitionHotKey(bool showSuccess)
     {
-        if (!IsEquipmentTabActive)
+        if (!ShouldRegisterRecognitionHotKey())
             return;
         // AntdUI.Select 的选中项通过 SelectedValue 读取（Items 里存的就是 "F1"~"F12" 字符串）。
         var selectedText = comboRecognitionHotKey.SelectedValue as string ?? comboRecognitionHotKey.Text;
@@ -764,7 +767,8 @@ public partial class MainForm : Form
     {
         if (_isLoadingSettings)
             return;
-        continuousRecognitionTimer.Enabled = IsEquipmentTabActive && chkContinuousRecognition.Checked;
+        continuousRecognitionTimer.Enabled = IsEquipmentTabActive && chkContinuousRecognition.Checked && !IsOverlayOpen;
+        UpdateOverlayTimerInterval();
         if (!chkContinuousRecognition.Checked)
             _continuousFrameGate.Invalidate();
         SaveSettingsFromControls();
@@ -776,6 +780,7 @@ public partial class MainForm : Form
     private void numRecognitionInterval_ValueChanged(object sender, AntdUI.DecimalEventArgs e)
     {
         continuousRecognitionTimer.Interval = Math.Max(100, (int)(numRecognitionInterval.Value * 1000));
+        UpdateOverlayTimerInterval();
         SaveSettingsFromControls();
     }
 
@@ -787,8 +792,13 @@ public partial class MainForm : Form
 
     protected override void WndProc(ref Message m)
     {
-        if (IsEquipmentTabActive && m.Msg == WmHotKey && m.WParam.ToInt32() == RecognitionHotKeyId)
-            _ = CaptureAndRecognizeAsync();
+        if (m.Msg == WmHotKey && m.WParam.ToInt32() == RecognitionHotKeyId)
+        {
+            if (IsOverlayOpen)
+                _ = CaptureOverlayAsync(force: true);
+            else if (IsEquipmentTabActive)
+                _ = CaptureAndRecognizeAsync();
+        }
 
         base.WndProc(ref m);
     }
@@ -842,7 +852,10 @@ public partial class MainForm : Form
     private void RefreshEquipmentEvaluation()
     {
         if (_lastInfo == null)
+        {
+            PublishOverlaySnapshot();
             return;
+        }
 
         var evaluateStart = Modules.Ocr.OcrDiagnostics.Instance.Begin();
         var info = _lastInfo;
@@ -936,6 +949,7 @@ public partial class MainForm : Form
         }
         RefreshDemandRoute(info, simulation, advice);
         Modules.Ocr.OcrDiagnostics.Instance.RecordEvaluate(evaluateStart);
+        PublishOverlaySnapshot();
     }
 
     private string RecognitionStatus(Modules.Ocr.EquipmentInfo info)
@@ -1060,7 +1074,8 @@ public partial class MainForm : Form
 
         var recommendations = Modules.Recommend.SetProfileMatcher.Match(
             info, disabledProfileKeys: _disabledDemandProfiles,
-            necklaceMainStatRule: _chkCriticalNecklaceMainStatRule.Checked);
+            necklaceMainStatRule: _chkCriticalNecklaceMainStatRule.Checked,
+            offStatPenaltyScale: Modules.Recommend.ProgressionPolicy.For(_settings.ProgressionPreset).OffStatPenaltyScale);
         lblHeroesTitle.Text = recommendations.Count > 0
             ? $"{set.Name}适用子类"
             : $"{set.Name}需求（装备属性无匹配）";

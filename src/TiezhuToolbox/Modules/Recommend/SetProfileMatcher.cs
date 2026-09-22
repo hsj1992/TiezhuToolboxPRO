@@ -35,7 +35,8 @@ public static class SetProfileMatcher
         EquipmentInfo info,
         int top = 5,
         IReadOnlySet<string>? disabledProfileKeys = null,
-        bool necklaceMainStatRule = false)
+        bool necklaceMainStatRule = false,
+        double offStatPenaltyScale = 1)
     {
         var database = DemandDatabase.Instance;
         if (!database.IsLoaded)
@@ -44,7 +45,7 @@ public static class SetProfileMatcher
         var set = database.FindSet(info.SetName);
         return set == null
             ? Array.Empty<ProfileScoreEntry>()
-            : ScoreProfiles(info, set, top, disabledProfileKeys, necklaceMainStatRule);
+            : ScoreProfiles(info, set, top, disabledProfileKeys, necklaceMainStatRule, offStatPenaltyScale);
     }
 
     /// <summary>使用指定套装数据做轻量子类评分，供回归测试使用。</summary>
@@ -53,9 +54,10 @@ public static class SetProfileMatcher
         DemandSet set,
         int top = 5,
         IReadOnlySet<string>? disabledProfileKeys = null,
-        bool necklaceMainStatRule = false)
+        bool necklaceMainStatRule = false,
+        double offStatPenaltyScale = 1)
     {
-        var scored = ScoreProfilesCore(info, set, GetProfiles(set), top, disabledProfileKeys, necklaceMainStatRule);
+        var scored = ScoreProfilesCore(info, set, GetProfiles(set), top, disabledProfileKeys, necklaceMainStatRule, offStatPenaltyScale);
         return scored == null ? Array.Empty<ProfileScoreEntry>() : scored.Value.Entries;
     }
 
@@ -64,7 +66,8 @@ public static class SetProfileMatcher
         EquipmentInfo info,
         int top = 5,
         IReadOnlySet<string>? disabledProfileKeys = null,
-        bool necklaceMainStatRule = false)
+        bool necklaceMainStatRule = false,
+        double offStatPenaltyScale = 1)
     {
         var database = DemandDatabase.Instance;
         if (!database.IsLoaded)
@@ -73,7 +76,7 @@ public static class SetProfileMatcher
         var set = database.FindSet(info.SetName);
         return set == null
             ? Array.Empty<SetProfileRecommendation>()
-            : MatchProfiles(info, set, GetProfiles(set), top, disabledProfileKeys, necklaceMainStatRule);
+            : MatchProfiles(info, set, GetProfiles(set), top, disabledProfileKeys, necklaceMainStatRule, offStatPenaltyScale);
     }
 
     /// <summary>使用指定套装数据匹配，供回归测试使用。</summary>
@@ -82,8 +85,9 @@ public static class SetProfileMatcher
         DemandSet set,
         int top = 5,
         IReadOnlySet<string>? disabledProfileKeys = null,
-        bool necklaceMainStatRule = false)
-        => MatchProfiles(info, set, set.Profiles, top, disabledProfileKeys, necklaceMainStatRule);
+        bool necklaceMainStatRule = false,
+        double offStatPenaltyScale = 1)
+        => MatchProfiles(info, set, set.Profiles, top, disabledProfileKeys, necklaceMainStatRule, offStatPenaltyScale);
 
     /// <summary>取得内置子类及已启用的手动子类；手动数据始终保留在独立存储中。</summary>
     public static IReadOnlyList<DemandProfile> GetProfiles(
@@ -121,9 +125,10 @@ public static class SetProfileMatcher
         IReadOnlyList<DemandProfile> profiles,
         int top,
         IReadOnlySet<string>? disabledProfileKeys,
-        bool necklaceMainStatRule)
+        bool necklaceMainStatRule,
+        double offStatPenaltyScale = 1)
     {
-        var scored = ScoreProfilesCore(info, set, profiles, top, disabledProfileKeys, necklaceMainStatRule);
+        var scored = ScoreProfilesCore(info, set, profiles, top, disabledProfileKeys, necklaceMainStatRule, offStatPenaltyScale);
         if (scored == null)
             return Array.Empty<SetProfileRecommendation>();
 
@@ -140,7 +145,7 @@ public static class SetProfileMatcher
                 DemandWeight = entry.DemandWeight,
                 MatchedStats = entry.MatchedStats,
                 MainStatContribution = entry.MainStatContribution,
-                Heroes = BuildHeroRecommendations(entry.Profile, components, slotCount),
+                Heroes = BuildHeroRecommendations(entry.Profile, components, slotCount, offStatPenaltyScale),
             })
             .ToList();
     }
@@ -156,7 +161,8 @@ public static class SetProfileMatcher
             IReadOnlyList<DemandProfile> profiles,
             int top,
             IReadOnlySet<string>? disabledProfileKeys,
-            bool necklaceMainStatRule)
+            bool necklaceMainStatRule,
+            double offStatPenaltyScale = 1)
     {
         if (profiles.Count == 0 || top <= 0)
             return null;
@@ -182,7 +188,7 @@ public static class SetProfileMatcher
                               || NecklaceMainStatRules.Evaluate(info, set.Code, profile).IsAllowed)
             .Select(profile =>
             {
-                var aggregate = Calculate(profile.Stats, profile.Weights, components, slotCount);
+                var aggregate = Calculate(profile.Stats, profile.Weights, components, slotCount, offStatPenaltyScale);
                 var mainContribution = components.FirstOrDefault(component => component.IsMain) is not null
                     ? $"{mainStatText}；对子类有效价值 {aggregate.MainEffectiveValue:0.##}"
                     : string.Empty;
@@ -210,11 +216,12 @@ public static class SetProfileMatcher
     private static List<HeroBuildRecommendation> BuildHeroRecommendations(
         DemandProfile profile,
         List<ScoreComponent> components,
-        int slotCount)
+        int slotCount,
+        double offStatPenaltyScale)
         => profile.Heroes
             .Select(hero =>
             {
-                var result = Calculate(profile.Stats, hero.Weights, components, slotCount);
+                var result = Calculate(profile.Stats, hero.Weights, components, slotCount, offStatPenaltyScale);
                 return new HeroBuildRecommendation
                 {
                     Code = hero.Code,
@@ -360,7 +367,8 @@ public static class SetProfileMatcher
         IReadOnlyCollection<string> explicitStats,
         IReadOnlyDictionary<string, double> rawWeights,
         IReadOnlyList<ScoreComponent> components,
-        int slotCount)
+        int slotCount,
+        double offStatPenaltyScale = 1)
     {
         var desired = explicitStats
             .Where(stat => rawWeights.GetValueOrDefault(stat) > 0)
@@ -394,6 +402,8 @@ public static class SetProfileMatcher
             return new ScoreResult(0, present, 0);
 
         var offProfilePenalty = CalculateOffProfilePenalty(desired, components);
+        if (offStatPenaltyScale != 1d)
+            offProfilePenalty *= Math.Max(0, offStatPenaltyScale);
         var effectiveness = Math.Clamp(
             usefulValue / (usefulValue + offProfilePenalty),
             0,

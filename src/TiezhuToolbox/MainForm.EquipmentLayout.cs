@@ -54,6 +54,37 @@ public partial class MainForm
         ApplyRoundedRegion(_enhanceBadge, ScalePixel(8));
         header.Controls.Add(_levelBadge);
         header.Controls.Add(_enhanceBadge);
+        _comboProgressionPresetEquip = new AntdUI.Select
+        {
+            Name = "comboProgressionPresetEquip",
+            List = true,
+            Size = new Size(ScalePixel(108), ScalePixel(28)),
+            Margin = new Padding(ScalePixel(10), ScalePixel(1), 0, 0),
+            Radius = 6,
+            ColorScheme = AntdUI.TAMode.Dark,
+            BackColor = E7Theme.Raised,
+            ForeColor = E7Theme.Text,
+        };
+        FillPresetCombo(_comboProgressionPresetEquip);
+        SelectPresetCombo(_comboProgressionPresetEquip, _settings.ProgressionPreset);
+        _comboProgressionPresetEquip.SelectedIndexChanged += OnProgressionPresetChanged;
+        toolTip.SetToolTip(_comboProgressionPresetEquip, "练度一键切换。中坚冲分是现行标准。");
+        _btnCompactOverlay = new AntdUI.Button
+        {
+            Name = "btnCompactOverlay",
+            Text = "悬浮窗",
+            Size = new Size(ScalePixel(78), ScalePixel(28)),
+            Margin = new Padding(ScalePixel(8), ScalePixel(1), 0, 0),
+            Radius = 6,
+            ColorScheme = AntdUI.TAMode.Dark,
+            DefaultBack = E7Theme.Raised,
+            ForeColor = E7Theme.Text,
+            DefaultBorderColor = Color.FromArgb(72, 65, 51),
+        };
+        _btnCompactOverlay.Click += (_, _) => ToggleCompactOverlay();
+        toolTip.SetToolTip(_btnCompactOverlay, "无边框置顶小窗。只读刷新当前装备，不点击转换或解锁。");
+        header.Controls.Add(_comboProgressionPresetEquip);
+        header.Controls.Add(_btnCompactOverlay);
         equipTable.Controls.Add(header, 0, 1);
         _scoreDelta = new Label
         {

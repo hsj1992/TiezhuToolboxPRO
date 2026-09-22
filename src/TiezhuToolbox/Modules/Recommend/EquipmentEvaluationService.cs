@@ -19,7 +19,8 @@ public sealed record EvaluationOptions(
     bool ConversionPreferProfileScore,
     FrozenSet<string> DisabledDemandProfiles,
     string DemandDataVersion,
-    long CustomProfileVersion)
+    long CustomProfileVersion,
+    ProgressionPreset ProgressionPreset)
 {
     public static EvaluationOptions CreateDefault() => FromSettings(TiezhuToolbox.AppSettings.CreateDefault());
 
@@ -38,7 +39,8 @@ public sealed record EvaluationOptions(
             settings.ConversionPreferProfileScore,
             settings.DisabledDemandProfiles.ToFrozenSet(StringComparer.Ordinal),
             DemandDatabase.Instance.UpdatedAt,
-            CustomDemandProfileStore.Instance.DataVersion);
+            CustomDemandProfileStore.Instance.DataVersion,
+            settings.ProgressionPreset);
 
     public string Summary
     {
@@ -49,7 +51,8 @@ public sealed record EvaluationOptions(
                 : "不模拟转换";
             var prefer = ConversionPreferProfileScore ? " · 侧写优先" : "";
             var baili = BailiUsePdfV5 ? " · 百里PDF" : "";
-            return $"85级左{LeftThreshold:0.##}/右{RightThreshold:0.##} · 88级{Level88Threshold:0.##} · 匹配度{MinimumDemandMatchScore:0.##} · {conversion}{prefer}{baili}";
+            var preset = ProgressionPolicy.For(ProgressionPreset).DisplayName;
+            return $"{preset} · 85级左{LeftThreshold:0.##}/右{RightThreshold:0.##} · 88级{Level88Threshold:0.##} · 匹配度{MinimumDemandMatchScore:0.##} · {conversion}{prefer}{baili}";
         }
     }
 
@@ -72,7 +75,8 @@ public sealed record EvaluationOptions(
             && ConversionPreferProfileScore == other.ConversionPreferProfileScore
             && DisabledDemandProfiles.SetEquals(other.DisabledDemandProfiles)
             && string.Equals(DemandDataVersion, other.DemandDataVersion, StringComparison.Ordinal)
-            && CustomProfileVersion == other.CustomProfileVersion;
+            && CustomProfileVersion == other.CustomProfileVersion
+            && ProgressionPreset == other.ProgressionPreset;
     }
 
     public override int GetHashCode()
@@ -91,6 +95,7 @@ public sealed record EvaluationOptions(
         hash.Add(ConversionPreferProfileScore);
         hash.Add(DemandDataVersion, StringComparer.Ordinal);
         hash.Add(CustomProfileVersion);
+        hash.Add(ProgressionPreset);
         foreach (var key in DisabledDemandProfiles.OrderBy(value => value, StringComparer.Ordinal))
             hash.Add(key, StringComparer.Ordinal);
         return hash.ToHashCode();
@@ -139,7 +144,8 @@ public static class EquipmentEvaluationService
             options.ConversionPreferProfileScore,
             options.DisabledDemandProfiles,
             options.ConversionStonePercent,
-            options.CriticalNecklaceMainStatRule);
+            options.CriticalNecklaceMainStatRule,
+            ProgressionPolicy.For(options.ProgressionPreset).OffStatPenaltyScale);
 
     public static EnhanceAdviceResult AnalyzeAdvice(
         EquipmentInfo info,
@@ -158,7 +164,8 @@ public static class EquipmentEvaluationService
             options.SimulateConversionStone,
             options.ConversionPreferProfileScore,
             precomputedConversion,
-            options.ConversionStonePercent);
+            options.ConversionStonePercent,
+            ProgressionPolicy.For(options.ProgressionPreset));
 
     /// <summary>
     /// 批量阶段只做轻量子类评分；选中单件后再调用 <see cref="LoadHeroRecommendations"/>。
@@ -178,7 +185,8 @@ public static class EquipmentEvaluationService
             ? conversion.EffectiveInfo
             : unconverted;
         var profiles = SetProfileMatcher.ScoreProfiles(
-            selected, 5, options.DisabledDemandProfiles, options.CriticalNecklaceMainStatRule);
+            selected, 5, options.DisabledDemandProfiles, options.CriticalNecklaceMainStatRule,
+            ProgressionPolicy.For(options.ProgressionPreset).OffStatPenaltyScale);
         var bailiApplicable = info.EnhanceLevel == 15 && info.SubStats.Count == 4
                               && info.Level is 85 or 88 or 90;
         return new EquipmentEvaluationResult
@@ -220,7 +228,25 @@ public static class EquipmentEvaluationService
         EquipmentInfo evaluated,
         EvaluationOptions options)
         => SetProfileMatcher.Match(
-            evaluated, 5, options.DisabledDemandProfiles, options.CriticalNecklaceMainStatRule);
+            evaluated, 5, options.DisabledDemandProfiles, options.CriticalNecklaceMainStatRule,
+            ProgressionPolicy.For(options.ProgressionPreset).OffStatPenaltyScale);
+
+    /// <summary>悬浮窗只要前两位契合英雄，只为前两个子类生成英雄列表。</summary>
+    public static IReadOnlyList<OverlayHeroLine> TopFittingHeroes(EquipmentInfo evaluated, EvaluationOptions options)
+    {
+        var matches = SetProfileMatcher.Match(
+            evaluated, 2, options.DisabledDemandProfiles, options.CriticalNecklaceMainStatRule,
+            ProgressionPolicy.For(options.ProgressionPreset).OffStatPenaltyScale);
+        return matches
+            .SelectMany(match => match.Heroes
+                .Where(hero => hero.Score > 0 && !string.IsNullOrWhiteSpace(hero.Name))
+                .Take(2)
+                .Select(hero => new OverlayHeroLine(hero.Name, $"{match.ProfileName} {hero.Score:0.#}")))
+            .GroupBy(hero => hero.Name, StringComparer.Ordinal)
+            .Select(group => group.First())
+            .Take(2)
+            .ToList();
+    }
 
     public static string CreateCacheKey(EquipmentInfo info, EvaluationOptions options)
         => JsonSerializer.Serialize(new
@@ -241,6 +267,7 @@ public static class EquipmentEvaluationService
             DisabledProfiles = options.DisabledDemandProfiles.OrderBy(value => value, StringComparer.Ordinal).ToArray(),
             DemandDataVersion = options.DemandDataVersion,
             CustomProfileVersion = options.CustomProfileVersion,
+            Preset = options.ProgressionPreset,
         });
 
     public static GearAdviceCategory Classify(EnhanceAdviceResult advice, bool reliable)

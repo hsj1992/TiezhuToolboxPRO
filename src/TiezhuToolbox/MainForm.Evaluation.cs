@@ -293,11 +293,11 @@ public partial class MainForm
             _chkConversionPreferProfileScore.Checked,
             _disabledDemandProfiles.ToFrozenSet(StringComparer.Ordinal),
             DemandDatabase.Instance.UpdatedAt,
-            CustomDemandProfileStore.Instance.DataVersion);
+            CustomDemandProfileStore.Instance.DataVersion,
+            _settings.ProgressionPreset);
 
     // 界面分数、用途和建议共享同一次模拟；阈值变化不会重新枚举转换候选。
-    // 缓存键覆盖装备内容、转换开关/比例、停用子类，以及内置与手动需求数据版本；
-    // 数据或开关任何一项变化都会使缓存失效，不会把旧建议当成新结果。
+    // 缓存键覆盖装备内容、转换开关/比例、练度、停用子类，以及内置与手动需求数据版本。
     private ConversionSimulation GetConversionSimulation(EquipmentInfo info)
     {
         var options = CaptureEvaluationOptions();
