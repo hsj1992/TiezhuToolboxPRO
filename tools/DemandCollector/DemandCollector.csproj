@@ -7,4 +7,9 @@
     <Nullable>enable</Nullable>
   </PropertyGroup>
 
+  <ItemGroup>
+    <Compile Include="..\..\src\TiezhuToolbox\Modules\Recommend\DemandDataModels.cs" Link="Shared\DemandDataModels.cs" />
+    <Compile Include="..\DemandDataRefresh\DemandProfileMerger.cs" Link="DemandProfileMerger.cs" />
+  </ItemGroup>
+
 </Project>

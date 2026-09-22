@@ -182,9 +182,12 @@ public class ImagePreprocessor
             Cv2.CvtColor(mat, converted, ColorConversionCodes.BGRA2BGR);
         }
 
-        var bitmap = new Bitmap(converted.Width, converted.Height, System.Drawing.Imaging.PixelFormat.Format24bppRgb);
+        // Width/Height/Step/Data 都是 P/Invoke。先取出再进循环，避免条件里反复跨边界调用（OCVS002）。
+        var matWidth = converted.Width;
+        var matHeight = converted.Height;
+        var bitmap = new Bitmap(matWidth, matHeight, System.Drawing.Imaging.PixelFormat.Format24bppRgb);
         var bitmapData = bitmap.LockBits(
-            new Rectangle(0, 0, converted.Width, converted.Height),
+            new Rectangle(0, 0, matWidth, matHeight),
             System.Drawing.Imaging.ImageLockMode.WriteOnly,
             System.Drawing.Imaging.PixelFormat.Format24bppRgb);
 
@@ -193,13 +196,15 @@ public class ImagePreprocessor
             byte* ptr = (byte*)bitmapData.Scan0;
             int stride = bitmapData.Stride;
             int matStride = (int)converted.Step();
+            byte* matData = (byte*)converted.Data;
+            int rowBytes = matWidth * 3;
 
-            for (int y = 0; y < converted.Height; y++)
+            for (int y = 0; y < matHeight; y++)
             {
                 byte* bitmapRow = ptr + y * stride;
-                byte* matRow = (byte*)converted.Data + y * matStride;
+                byte* matRow = matData + y * matStride;
 
-                for (int x = 0; x < converted.Width * 3; x++)
+                for (int x = 0; x < rowBytes; x++)
                 {
                     bitmapRow[x] = matRow[x];
                 }

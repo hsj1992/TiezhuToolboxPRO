@@ -13,16 +13,19 @@ internal sealed class DemandBrowserControl : UserControl
     private readonly Func<string, bool> _isProfileEnabled;
     private readonly Action<string, bool> _setProfileEnabled;
     private readonly Action _profilesChanged;
+    private readonly Action<DemandHeroBuild>? _findGear;
     private int _layoutDpi = 96;
 
     public DemandBrowserControl(
         Func<string, bool>? isProfileEnabled = null,
         Action<string, bool>? setProfileEnabled = null,
-        Action? profilesChanged = null)
+        Action? profilesChanged = null,
+        Action<DemandHeroBuild>? findGear = null)
     {
         _isProfileEnabled = isProfileEnabled ?? (_ => true);
         _setProfileEnabled = setProfileEnabled ?? ((_, _) => { });
         _profilesChanged = profilesChanged ?? (() => { });
+        _findGear = findGear;
         BackColor = E7Theme.Background;
         Dock = DockStyle.Fill;
         BuildInterface();
@@ -548,11 +551,12 @@ internal sealed class DemandBrowserControl : UserControl
                 BackColor = Color.Transparent,
                 Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right,
             };
+            var findWidth = _findGear == null ? 0 : ScalePixel(100);
             var summary = new Label
             {
                 Text = $"{hero.Name}｜{hero.ComboName}｜样本 {hero.SampleShare:P1}｜需求 {hero.DemandContribution:0.###}",
                 Location = new Point(0, ScalePixel(2)),
-                Size = new Size(row.Width, ScalePixel(20)),
+                Size = new Size(Math.Max(ScalePixel(80), row.Width - findWidth), ScalePixel(20)),
                 AutoEllipsis = true,
                 ForeColor = E7Theme.Text,
                 Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right,
@@ -562,13 +566,31 @@ internal sealed class DemandBrowserControl : UserControl
                 Text = "属性：" + string.Join("　", profile.Stats.Select(stat =>
                     $"{stat} {hero.Weights.GetValueOrDefault(stat):0.#}")),
                 Location = new Point(0, ScalePixel(23)),
-                Size = new Size(row.Width, ScalePixel(20)),
+                Size = new Size(Math.Max(ScalePixel(80), row.Width - findWidth), ScalePixel(20)),
                 AutoEllipsis = true,
                 ForeColor = E7Theme.Muted,
                 Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right,
             };
             row.Controls.Add(summary);
             row.Controls.Add(heroWeights);
+            if (_findGear != null)
+            {
+                var find = new AntdUI.Button
+                {
+                    Text = "寻找搭配",
+                    Size = new Size(ScalePixel(84), ScalePixel(28)),
+                    Location = new Point(Math.Max(0, row.Width - ScalePixel(92)), ScalePixel(8)),
+                    Anchor = AnchorStyles.Top | AnchorStyles.Right,
+                    Radius = 6,
+                    ColorScheme = AntdUI.TAMode.Dark,
+                    DefaultBack = E7Theme.Raised,
+                    ForeColor = E7Theme.Gold,
+                    DefaultBorderColor = E7Theme.Gold,
+                };
+                var captured = hero;
+                find.Click += (_, _) => _findGear(captured);
+                row.Controls.Add(find);
+            }
             builds.Controls.Add(row);
             y += heroLineHeight;
         }

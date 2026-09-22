@@ -58,8 +58,12 @@ public partial class MainForm
     private void RefreshAdvancedFilterCaption()
     {
         if (_btnGearAnalysisAdvanced == null) return;
-        var count = new[] { _comboFilterRank, _comboFilterConverted, _comboFilterLock, _comboFilterEquipped, _comboFilterLocation }
-            .Count(select => select.SelectedValue is string value && value != FilterAllText);
+        var count = new[]
+            {
+                _comboFilterRank, _comboFilterConverted, _comboFilterLock, _comboFilterEquipped,
+                _comboFilterLocation, _comboFilterMark, _comboFilterDiff,
+            }
+            .Count(select => select != null && select.SelectedValue is string value && value != FilterAllText);
         if (_comboSort.SelectedValue is string sort && sort != "实际分") count++;
         _btnGearAnalysisAdvanced.Text = $"高级筛选{(count > 0 ? $" ({count})" : "")} {(_gearAnalysisAdvancedFilters.Visible ? "▴" : "▾")}";
     }

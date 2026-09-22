@@ -19,6 +19,8 @@ jobs:
           dotnet-version: "9.0.x"
       - name: 编译主程序与回归工具
         run: dotnet build tools/OcrTest/OcrTest.csproj --configuration Release
+      - name: 核心逻辑单元测试
+        run: dotnet test tests/TiezhuToolbox.Tests/TiezhuToolbox.Tests.csproj --configuration Release
       - name: 算法、数据、扫描与任务生命周期回归
         shell: pwsh
         run: |

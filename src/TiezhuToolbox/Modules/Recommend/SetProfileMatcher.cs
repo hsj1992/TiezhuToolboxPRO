@@ -237,6 +237,32 @@ public static class SetProfileMatcher
     public static string CreateProfileKey(string setCode, string profileId)
         => $"{setCode}/{profileId}";
 
+    /// <summary>
+    /// 用与英雄配装相同的有效率、覆盖率和配点契合度，计算一件装备对指定权重的匹配度。
+    /// 右三部位无法形成主属性分量时返回 0，不另写一套打分。
+    /// </summary>
+    public static double ScoreAgainstWeights(
+        EquipmentInfo info,
+        IReadOnlyCollection<string> explicitStats,
+        IReadOnlyDictionary<string, double> weights)
+    {
+        var part = EquipmentRules.DetectPart(info.Quality);
+        if (part == EquipmentPart.Unknown)
+            return 0;
+
+        var components = BuildComponents(info, part, out _);
+        if (components == null || components.Count == 0)
+            return 0;
+
+        var slotCount = info.SubStats.Count(stat => !string.IsNullOrWhiteSpace(stat.Name));
+        if (part is EquipmentPart.Necklace or EquipmentPart.Ring or EquipmentPart.Boots)
+            slotCount++;
+        if (slotCount <= 0)
+            return 0;
+
+        return Calculate(explicitStats, weights, components, slotCount).Score;
+    }
+
     private static List<ScoreComponent>? BuildComponents(
         EquipmentInfo info,
         EquipmentPart part,

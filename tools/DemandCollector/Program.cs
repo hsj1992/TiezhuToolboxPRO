@@ -3,6 +3,11 @@ using DemandCollector.Legacy;
 
 // 第七史诗官方英雄数据采集工具：官方英雄元数据 + 当前赛季前排分段统计。
 // 用法：dotnet run [--out <输出目录>]
+//       dotnet run -- --sync [--profiles <demand-profiles.json>] [--previous <旧heroes.json>]
+//                    [--archive <快照目录>] [--dry-run]
+
+if (args.Contains("--sync"))
+    return await DemandCollector.DemandSyncCommand.RunAsync(args);
 
 var outputDirectory = GetOutputDirectory(args);
 HeroDataDocument? existing = null;

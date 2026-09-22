@@ -101,6 +101,9 @@ cd tools/OcrTest && dotnet run -- --notify-smoke         # 自动强化完成提
 cd tools/OcrTest && dotnet run                          # 固定 OCR 样本逐字段预期回归
 cd tools/OcrTest && dotnet run -- --screenshots <目录> [文件名...] --templates <模板目录> # 指定样本/模板；缺失输入退出2，预期不符退出1
 cd tools/OcrTest && dotnet run -- --benchmark [路径...] [--warmup N] [--runs N] [--json <文件>] # 性能基准：OCR 文件/内存入口、轻量评分、转换模拟，输出 p50/p95/分配/det/rec 次数
+dotnet test tests/TiezhuToolbox.Tests/TiezhuToolbox.Tests.csproj # 分数、强化建议、转换模拟、子类评分、识别校验、画面去重和锁定唯一性
+dotnet run --project tools/DemandDataRefresh -- --self-test # 需求增量合并不变式，不访问网络
+dotnet run --project tools/DemandCollector -- --sync [--dry-run] [--previous <旧heroes.json>] # 拉取当前赛季并相对上次快照增量合并；首次只保存基线
 dotnet publish src/TiezhuToolbox -c Release -p:PublishProfile=win-x64  # 单文件自包含发布（配置在 Properties/PublishProfiles/win-x64.pubxml；仅 -r 不会自动加载发布配置；普通 build 不带这些属性，避免引用工程的测试项目 NETSDK1151）
 ```
 
@@ -150,9 +153,11 @@ dotnet publish src/TiezhuToolbox -c Release -p:PublishProfile=win-x64  # 单文�
 - 自动强化无论因保留好装备、达到上限、用户停止还是出错而结束，都播放 `Assets/Sound/音效.mp3`，并把任务栏按钮着色/闪烁直到用户点回窗口；关闭程序时的收尾停止不提示。验证：`dotnet run --project tools/OcrTest -- --notify-smoke`。
 - 多开模拟器：连接成功的 ADB 地址自动记入地址框下拉历史（最多 8 个，成功判定为 adb 输出含 "connected"），程序启动时后台自动连接全部历史地址；设备列表刷新会保留当前选中的设备 serial。
 - `demand-profiles.json` 是唯一需求真源，后续只通过仓库提交人工维护；禁止重新加入运行时联网覆盖或用户英雄配置。
-- 赛季需求刷新（零人工校对流程）：`tools/DemandCollector` 抓取新赛季与上一赛季 heroes.json 到临时目录 →
-  `tools/DemandDataRefresh` 增量合并（新实装英雄按 usefulStats 子类代码与官方配装率入库，权重取文件内同 usefulStats 英雄的中位数，
-  demandWeight 保持 Σ英雄贡献不变式）→ 跑 `--demand-data` 与 `--synthetic` 校验后提交；更新规模锚点数字（OcrTest 内）。
+- 赛季需求刷新（零人工校对流程）：`tools/DemandCollector --sync` 拉取当前赛季并相对 `tmp/hero-snapshots/latest.json` 增量合并；
+  也可以分别把新赛季与上一赛季 heroes.json 交给 `tools/DemandDataRefresh`。
+  新实装英雄按 usefulStats 子类代码与官方配装率入库，权重取文件内同 usefulStats 英雄的中位数，
+  demandWeight 保持 Σ英雄贡献不变式。合并后跑 `--demand-data` 与 `--synthetic` 校验再提交；更新规模锚点数字（OcrTest 内）。
+  首次 `--sync` 只保存基线。持续识别在关键区域像素一致时跳过 OCR，校验未通过的装备显示“需复核”且不进入自动处置。
 - 右三主属性按满值参与用途匹配但不进入装备分/重铸分：百分比、命中、抗性65，暴击60×1.5，暴伤70×1.125，速度45×2；85按90预估，88/90同档。
 - 装备扫描遇到静态映射未收录或等级为0的活动装备时，按不可重铸的88级装备修复；+15主属性固定档为攻击515、生命2765、防御310、百分比/命中/抗性65、暴击60、暴伤70、速度45。
 - 装备扫描的英雄过滤仅影响 `gear.txt` 的 `heroes` 列表，不删除装备，也不改动装备的 `ingameEquippedId` 归属字段；默认导出全部英雄。

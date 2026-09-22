@@ -29,6 +29,7 @@ internal static class GearAnalysisRegression
         ConversionDoesNotMutateOriginal();
         ScreenshotBatchParity();
         OptionsContentEquality();
+        GearWorkbenchRegression.Run();
         var samplePath = args.FirstOrDefault(argument => !argument.StartsWith('-'))
             ?? Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "..", "tmp", "GFgear.txt"));
         if (File.Exists(samplePath))

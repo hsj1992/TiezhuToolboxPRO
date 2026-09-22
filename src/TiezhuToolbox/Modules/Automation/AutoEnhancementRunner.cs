@@ -195,10 +195,7 @@ public sealed class AutoEnhancementRunner : IDisposable
                 path = DiagnosticSaveQueue.EnqueueRawPng(screenshot.PngBytes, path);
                 Report(AutoEnhancementLogLevel.Info, $"已保存判定截图：{path}");
 
-                var info = await _ocrEngine.RecognizeAsync(
-                    screenshot.Mat, path, cancellationToken);
-                cancellationToken.ThrowIfCancellationRequested();
-                EnsureValidEquipmentInfo(info);
+                var info = await RecognizeForDecisionAsync(screenshot, path, cancellationToken);
                 if (expectedEnhanceLevel is int expected && info.EnhanceLevel < expected)
                 {
                     throw new InvalidOperationException(
@@ -540,6 +537,46 @@ public sealed class AutoEnhancementRunner : IDisposable
             .Select(stat => $"{stat.Name}{stat.Value}")
             .ToArray();
         _reforgeEquipment.Add(new ReforgeEquipmentSummary(info.SetName, part, subStats));
+    }
+
+    /// <summary>
+    /// 先识别再校验。校验不过就换一帧复核；复核仍不通过则停止，不强化、不出售、不分解。
+    /// </summary>
+    private async Task<EquipmentInfo> RecognizeForDecisionAsync(
+        ScreenshotFrame screenshot, string path, CancellationToken cancellationToken)
+    {
+        var info = await _ocrEngine.RecognizeAsync(screenshot.Mat, path, cancellationToken);
+        cancellationToken.ThrowIfCancellationRequested();
+        EnsureValidEquipmentInfo(info);
+        var first = EquipmentValidator.Validate(info);
+        if (first.AllowsAutomaticAction)
+            return info;
+
+        Report(AutoEnhancementLogLevel.Info,
+            $"识别校验未通过：{first.Summary}。重新截取当前帧复核，复核前不强化、不出售、不分解");
+        using var review = await CaptureAsync(cancellationToken);
+        var reviewScreen = _matcher.DetectScreen(review.Mat, out var confidence);
+        if (reviewScreen != AutomationGameScreen.EnhanceEquipment)
+        {
+            throw new InvalidOperationException(
+                $"复核时界面已离开强化装备（{DescribeScreen(reviewScreen)}，{confidence:P1}），已停止");
+        }
+
+        var reviewPath = ScreenshotHelper.ComposeScreenshotPath(
+            $"auto_{_processed + 1:000}_review_f{review.FrameNumber:D6}");
+        DiagnosticSaveQueue.EnqueueRawPng(review.PngBytes, reviewPath, priority: true);
+        var reviewInfo = await _ocrEngine.RecognizeAsync(review.Mat, reviewPath, cancellationToken);
+        cancellationToken.ThrowIfCancellationRequested();
+        EnsureValidEquipmentInfo(reviewInfo);
+        var reviewValidation = EquipmentValidator.Validate(reviewInfo);
+        if (!reviewValidation.AllowsAutomaticAction)
+        {
+            throw new InvalidOperationException(
+                $"装备识别需复核，已停止自动处置：{reviewValidation.Summary}");
+        }
+
+        Report(AutoEnhancementLogLevel.Recognition, "复核帧通过校验，按复核结果继续");
+        return reviewInfo;
     }
 
     private static void EnsureValidEquipmentInfo(EquipmentInfo info)

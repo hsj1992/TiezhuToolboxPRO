@@ -79,7 +79,8 @@ public partial class MainForm
         _demandBrowserControl = new DemandBrowserControl(
             profileKey => !_disabledDemandProfiles.Contains(profileKey),
             SetDemandProfileEnabled,
-            OnDemandProfilesChanged);
+            OnDemandProfilesChanged,
+            ShowHeroGearFromDemand);
         _demandTab.Controls.Add(_demandBrowserControl);
         _demandBrowserControl.ApplyInitialDpiScale(_layoutDpi);
 
@@ -958,6 +959,7 @@ public partial class MainForm
                                              && chkContinuousRecognition.Checked;
         if (_shutdownRequested || !IsEquipmentTabActive || IsAutomationRunning)
         {
+            _continuousFrameGate.Invalidate();
             if (_registeredRecognitionHotKey != Keys.None)
             {
                 UnregisterHotKey(Handle, RecognitionHotKeyId);

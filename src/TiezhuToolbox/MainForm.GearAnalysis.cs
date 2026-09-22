@@ -46,6 +46,18 @@ public partial class MainForm
     private bool _gearAnalysisBusy;
     private bool _suppressGearAnalysisFilter;
     private bool _bindingGearAnalysisGrid;
+    private AntdUI.Select _comboGearPreset = null!;
+    private AntdUI.Select _comboFilterMark = null!;
+    private AntdUI.Select _comboFilterDiff = null!;
+    private AntdUI.Button _btnGearExportCsv = null!;
+    private AntdUI.Button _btnGearExportJson = null!;
+    private AntdUI.Button _btnGearLocation = null!;
+    private AntdUI.Button _btnGearDiff = null!;
+    private AntdUI.Button _btnGearBuried = null!;
+    private GearWorkbenchSession? _gearWorkbench;
+    private bool _gearBuriedBusy;
+    private bool _heroGearSearchBusy;
+    private const int GearMarkColumnIndex = 13;
 
     private const string FilterAllText = "全部";
 
@@ -116,7 +128,8 @@ public partial class MainForm
             Text = "",
             ForeColor = E7Theme.Muted,
             Location = new Point(230, 90),
-            Size = new Size(220, 22),
+            Size = new Size(360, 22),
+            AutoEllipsis = true,
             TextAlign = ContentAlignment.MiddleLeft,
         };
 
@@ -169,6 +182,7 @@ public partial class MainForm
         _comboFilterPart = AddFilterSelect(filters, "部位", 78);
         _comboFilterLevel = AddFilterSelect(filters, "等级", 72);
         _comboFilterEnhance = AddFilterSelect(filters, "强化", 72);
+        _comboGearPreset = AddGearPresetSelect(filters);
         _gearAnalysisAdvancedFilters = new FlowLayoutPanel
         {
             Name = "gearAnalysisAdvancedFilters", Dock = DockStyle.Top, AutoSize = true,
@@ -181,6 +195,8 @@ public partial class MainForm
         _comboFilterLock = AddFilterSelect(advanced, "锁定", 84, FilterAllText, "已锁", "未锁", "未知");
         _comboFilterEquipped = AddFilterSelect(advanced, "穿戴", 84, FilterAllText, "穿戴中", "未穿戴");
         _comboFilterLocation = AddFilterSelect(advanced, "位置", 84, FilterAllText, "背包", "保管库", "未知");
+        _comboFilterMark = AddFilterSelect(advanced, "处理", 84, FilterAllText, "未标记", "已处理", "已分解", "已上锁", "跳过");
+        _comboFilterDiff = AddFilterSelect(advanced, "变动", 96, FilterAllText, "新增", "强化变动");
         _comboSort = AddFilterSelect(advanced, "排序", 110, "实际分", "速度", "匹配度", "装备 ID");
         var searchLabel = new Label
         {
@@ -215,6 +231,22 @@ public partial class MainForm
             RefreshAdvancedFilterCaption();
         };
         filters.Controls.Add(_btnGearAnalysisAdvanced);
+        _btnGearExportCsv = CreateGearActionButton("导出 CSV");
+        _btnGearExportCsv.Click += (_, _) => ExportGearAnalysisCsv();
+        _btnGearExportJson = CreateGearActionButton("导出 JSON");
+        _btnGearExportJson.Click += (_, _) => ExportGearAnalysisJson();
+        _btnGearLocation = CreateGearActionButton("定位清单");
+        _btnGearLocation.Click += (_, _) => ShowGearLocationList();
+        _btnGearDiff = CreateGearActionButton("快照对比");
+        _btnGearDiff.Click += (_, _) => ShowGearDiff();
+        _btnGearBuried = CreateGearActionButton("闲置极品");
+        _btnGearBuried.Click += async (_, _) => await ShowBuriedGemsAsync();
+        filters.Controls.Add(_btnGearExportCsv);
+        filters.Controls.Add(_btnGearExportJson);
+        filters.Controls.Add(_btnGearLocation);
+        filters.Controls.Add(_btnGearDiff);
+        filters.Controls.Add(_btnGearBuried);
+        AddGearLockAssistButtons(filters);
         var filterStack = new TableLayoutPanel
         {
             Dock = DockStyle.Top, AutoSize = true, ColumnCount = 1, RowCount = 2,
@@ -238,6 +270,8 @@ public partial class MainForm
         _gearAnalysisGrid = new GearAnalysisGrid();
         ConfigureGearAnalysisGrid(_gearAnalysisGrid);
         _gearAnalysisGrid.CellValueNeeded += GearAnalysisGrid_CellValueNeeded;
+        _gearAnalysisGrid.CellFormatting += GearAnalysisGrid_CellFormatting;
+        _gearAnalysisGrid.CellClick += GearAnalysisGrid_CellClick;
         _gearAnalysisGrid.SelectionChanged += (_, _) =>
         {
             if (!_bindingGearAnalysisGrid) ShowSelectedGearAnalysisDetail();
@@ -299,9 +333,10 @@ public partial class MainForm
             button.Top = ScalePixel(10);
         _lblGearAnalysisSource.Width = Math.Max(ScalePixel(240), header.Width - ScalePixel(40));
         _lblGearAnalysisOptions.Width = _lblGearAnalysisSource.Width;
-        _gearAnalysisProgress.Left = header.Width - ScalePixel(400);
-        _gearAnalysisProgress.Width = ScalePixel(160);
+        _gearAnalysisProgress.Left = header.Width - ScalePixel(520);
+        _gearAnalysisProgress.Width = ScalePixel(120);
         _lblGearAnalysisProgress.Left = _gearAnalysisProgress.Right + ScalePixel(8);
+        _lblGearAnalysisProgress.Width = Math.Max(ScalePixel(160), header.ClientSize.Width - _lblGearAnalysisProgress.Left - ScalePixel(16));
     }
 
     private void AddCategoryButton(FlowLayoutPanel host, GearAdviceCategory? category, string label)
@@ -321,6 +356,13 @@ public partial class MainForm
         button.Click += (_, _) =>
         {
             _gearAnalysisCategoryFilter = category;
+            if (_comboGearPreset != null
+                && _comboGearPreset.SelectedValue as string != GearListPresets.Current)
+            {
+                _suppressGearAnalysisFilter = true;
+                _comboGearPreset.SelectedValue = GearListPresets.Current;
+                _suppressGearAnalysisFilter = false;
+            }
             RefreshCategoryButtonStyles();
             ApplyGearAnalysisFilter();
         };
@@ -387,7 +429,9 @@ public partial class MainForm
             CreateGridColumn("最佳用途", 150),
             CreateGridColumn("锁定", 52),
             CreateGridColumn("位置", 64),
-            CreateGridColumn("穿戴", 110));
+            CreateGridColumn("穿戴", 110),
+            CreateGridColumn("处理", 72));
+        grid.Columns[GearMarkColumnIndex].ToolTipText = "点击循环：已处理、已分解、已上锁、跳过。只记在工具里。";
         grid.Columns[1].AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill;
         grid.Columns[7].AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill;
         grid.Columns[9].AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill;
@@ -425,6 +469,9 @@ public partial class MainForm
             10 => LockText(row.Item.LockStatus),
             11 => LocationText(row.Item.Location),
             12 => row.Item.IsEquipped ? row.Item.EquippedHeroName ?? "未知" : "未穿戴",
+            GearMarkColumnIndex => string.IsNullOrEmpty(GearPresentation.MarkText(row.Mark))
+                ? "未标记"
+                : GearPresentation.MarkText(row.Mark),
             _ => string.Empty,
         };
     }
@@ -488,6 +535,15 @@ public partial class MainForm
         _btnGearAnalysisCancel.Enabled = busy;
         if (_btnGearScanAnalyze != null)
             _btnGearScanAnalyze.Enabled = !busy && _gearScanResult != null;
+        if (_btnGearExportCsv == null)
+            return;
+        var reportReady = !busy && _gearAnalysisResult != null;
+        _btnGearExportCsv.Enabled = reportReady;
+        _btnGearExportJson.Enabled = reportReady;
+        _btnGearLocation.Enabled = reportReady;
+        _btnGearDiff.Enabled = reportReady && _gearWorkbench != null;
+        _btnGearBuried.Enabled = reportReady && !_gearBuriedBusy;
+        UpdateGearLockAssistButtons(reportReady);
     }
 
     private async Task LoadGearAnalysisAsync(string textOrPath, string sourceLabel, bool analyze)
@@ -504,6 +560,7 @@ public partial class MainForm
                 return;
             _gearAnalysisImport = imported;
             _gearAnalysisResult = null;
+            _gearWorkbench = null;
             RefreshGearAnalysisCategoryCounts();
             _gearAnalysisView = new List<GearAnalysisRow>();
             BindGearAnalysisGrid();
@@ -576,12 +633,16 @@ public partial class MainForm
             if (!IsCurrentGearAnalysisJob(generation))
                 return;
             _gearAnalysisResult = result;
+            RememberGearWorkbench(result);
             PopulateGearAnalysisFilters(result);
             ApplyGearAnalysisFilter();
             RefreshGearAnalysisCategoryCounts();
             SetGearAnalysisStale(!result.Options.Equals(CaptureEvaluationOptions()));
-            _lblGearAnalysisProgress.Text = $"完成 {result.Rows.Count} 件，{result.Elapsed.TotalSeconds:0.0} 秒";
-            UpdateStatus($"装备分析完成：{result.Rows.Count} 件，问题 {result.Import.ProblemCount}");
+            var diff = _gearWorkbench?.Diff;
+            var diffText = diff is { HasBaseline: true }
+                ? $"，对比上次新增 {diff.Added.Count}、变动 {diff.Changed.Count}、消失 {diff.Removed.Count}"
+                : "";
+            UpdateStatus($"装备分析完成：{result.Rows.Count} 件，问题 {result.Import.ProblemCount}{diffText}");
         }
         catch (OperationCanceledException)
         {
@@ -638,7 +699,10 @@ public partial class MainForm
             return;
         var rows = _gearAnalysisResult?.Rows ?? Array.Empty<GearAnalysisRow>();
         IEnumerable<GearAnalysisRow> query = rows;
-        if (_gearAnalysisCategoryFilter is { } category)
+        var preset = _comboGearPreset?.SelectedValue as string;
+        if (!string.IsNullOrEmpty(preset) && preset != GearListPresets.Current)
+            query = query.Where(row => GearListPresets.Matches(preset, row));
+        else if (_gearAnalysisCategoryFilter is { } category)
             query = query.Where(row => row.Category == category);
         query = FilterBySelect(query, _comboFilterSet, row => row.Info.SetName);
         query = FilterBySelect(query, _comboFilterPart, row => PartText(row.Info));
@@ -669,6 +733,14 @@ public partial class MainForm
             query = query.Where(row => row.Item.Location == GearLocation.Storage);
         else if (location == "未知")
             query = query.Where(row => row.Item.Location == GearLocation.Unknown);
+        var markFilter = _comboFilterMark?.SelectedValue as string;
+        if (GearPresentation.TryParseMarkLabel(markFilter, out var mark))
+            query = query.Where(row => row.Mark == mark);
+        var diffFilter = _comboFilterDiff?.SelectedValue as string;
+        if (diffFilter == "新增")
+            query = query.Where(row => row.Diff == GearDiffKind.Added);
+        else if (diffFilter == "强化变动")
+            query = query.Where(row => row.Diff == GearDiffKind.Changed);
         var search = _txtGearAnalysisSearch.Text?.Trim();
         if (!string.IsNullOrEmpty(search))
             query = query.Where(row => row.Item.IngameId.Contains(search, StringComparison.OrdinalIgnoreCase));
@@ -754,6 +826,9 @@ public partial class MainForm
             $"{EquipmentEvaluationService.CategoryLabel(row.Category)}  ·  {row.AdviceText}",
             $"{info.Quality}  {info.SetName}  {info.Level}级 +{info.EnhanceLevel}  ID {row.Item.IngameId}",
             $"锁定 {LockText(row.Item.LockStatus)}  ·  位置 {LocationText(row.Item.Location)}  ·  穿戴 {(row.Item.IsEquipped ? row.Item.EquippedHeroName ?? "未知" : "未穿戴")}",
+            string.IsNullOrEmpty(GearPresentation.MarkText(row.Mark))
+                ? "处理标记：未标记。点击表格“处理”列可记为已处理、已分解、已上锁或跳过，这只记在工具里。"
+                : $"处理标记：{GearPresentation.MarkText(row.Mark)}。这只记在工具里，不代表游戏内状态。",
             "",
             $"主属性：{info.MainStatName} {info.MainStatValue}",
             "副属性（原始数值，不是转换模拟）：",
@@ -796,6 +871,11 @@ public partial class MainForm
                 lines.Add("数据可靠性：待核查");
                 lines.Add(evaluation.ReliabilityNote);
             }
+        }
+        if (!string.IsNullOrWhiteSpace(row.DiffNote))
+        {
+            lines.Add("");
+            lines.Add("相对上次快照：" + row.DiffNote);
         }
         if (row.Item.Diagnostics.Count > 0)
         {
@@ -891,13 +971,7 @@ public partial class MainForm
         Interlocked.Increment(ref _gearAnalysisDetailGeneration);
     }
 
-    private static string FormatSubStats(EquipmentInfo info)
-        => string.Join(" / ", info.SubStats.Select(sub =>
-        {
-            var roll = sub.RollCount > 0 ? $"({sub.RollCount})" : "";
-            var converted = sub.IsConverted ? "*" : "";
-            return $"{sub.Name}{roll}{converted} {sub.Value}";
-        }));
+    private static string FormatSubStats(EquipmentInfo info) => GearPresentation.CompactSubStats(info);
 
     private static string FormatBestUse(GearAnalysisRow row)
     {
@@ -905,16 +979,7 @@ public partial class MainForm
         return profile == null ? "—" : $"{profile.ProfileName} {profile.Score:0.##}%";
     }
 
-    private static string PartText(EquipmentInfo info) => EquipmentRules.DetectPart(info.Quality) switch
-    {
-        EquipmentPart.Weapon => "武器",
-        EquipmentPart.Helm => "头盔",
-        EquipmentPart.Armor => "铠甲",
-        EquipmentPart.Necklace => "项链",
-        EquipmentPart.Ring => "戒指",
-        EquipmentPart.Boots => "鞋子",
-        _ => "未知",
-    };
+    private static string PartText(EquipmentInfo info) => GearPresentation.PartText(info);
 
     private static string RankText(string quality)
     {
@@ -926,19 +991,9 @@ public partial class MainForm
         return quality;
     }
 
-    private static string LockText(GearLockStatus status) => status switch
-    {
-        GearLockStatus.Locked => "已锁",
-        GearLockStatus.Unlocked => "未锁",
-        _ => "未知",
-    };
+    private static string LockText(GearLockStatus status) => GearPresentation.LockText(status);
 
-    private static string LocationText(GearLocation location) => location switch
-    {
-        GearLocation.Storage => "保管库",
-        GearLocation.Backpack => "背包",
-        _ => "未知",
-    };
+    private static string LocationText(GearLocation location) => GearPresentation.LocationText(location);
 
     private static string Truncate(string text, int max)
         => text.Length <= max ? text : text[..max] + "…";

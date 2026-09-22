@@ -22,6 +22,8 @@ public partial class MainForm : Form
 
     private string? _lastScreenshotPath;
     private Modules.Ocr.EquipmentInfo? _lastInfo;
+    private Modules.Ocr.EquipmentValidationResult? _lastValidation;
+    private readonly Modules.Ocr.ContinuousFrameGate _continuousFrameGate = new();
     private Modules.Ocr.OcrEngine? _ocrEngine;
     private Keys _registeredRecognitionHotKey = Keys.None;
     private bool _isRecognizing;
@@ -220,6 +222,7 @@ public partial class MainForm : Form
         if (_isUpdatingDeviceList)
             return;
         SyncAddressWithSelectedDevice();
+        _continuousFrameGate.Invalidate();
         UpdateStatus(GetDeviceListStatus());
     }
 
@@ -383,7 +386,7 @@ public partial class MainForm : Form
 
     private async Task CaptureAndRecognizeAsync()
     {
-        if (_shutdownRequested)
+        if (_shutdownRequested || _gearLockAssistRunning)
             return;
         using var operation = TrackOperation();
         if (_isRecognizing || _isAdbBusy)
@@ -417,6 +420,18 @@ public partial class MainForm : Form
                 UpdateStatus("正在截图...");
 
             currentFrame = await CaptureFrameAsync(device.Serial, cancellationToken);
+            if (isContinuous && _continuousFrameGate.TryReuse(
+                    currentFrame.Mat, device.Serial, DateTime.UtcNow, out _))
+            {
+                UpdateStatus($"画面未变化，已跳过识别（连续 {_continuousFrameGate.ConsecutiveSkips} 次）");
+                return;
+            }
+
+            // 导航会把画面切到转换页。缓存必须记住用户停留的这一帧，下一轮才能认出还是同一件。
+            var entryFingerprint = Modules.Ocr.ContinuousFrameGate.Fingerprint(currentFrame.Mat);
+            var entryPanel = Modules.Ocr.ImagePreprocessor.GetEquipmentPanelRect(currentFrame.Mat);
+            var entryWidth = currentFrame.Width;
+            var entryHeight = currentFrame.Height;
 
             // 原始截图写盘交给诊断队列：识别主路径不再等待 PNG 编码和磁盘 IO。
             _lastScreenshotPath = currentFrame.EnqueueRawSave();
@@ -493,10 +508,22 @@ public partial class MainForm : Form
             // 强化动画期间面板会短暂消失或只显示部分字段，持续模式下保留上一份有效结果。
             if (!IsValidEquipmentResult(info))
             {
+                _continuousFrameGate.Invalidate();
                 if (!isContinuous)
                     UpdateStatus("识别结果不完整或副属性数量异常，已跳过分数计算");
                 return;
             }
+
+            _lastValidation = Modules.Ocr.EquipmentValidator.Validate(info);
+            _continuousFrameGate.Commit(
+                entryFingerprint,
+                entryPanel,
+                entryWidth,
+                entryHeight,
+                device.Serial,
+                info,
+                _lastValidation.AllowsAutomaticAction,
+                DateTime.UtcNow);
 
             var resultChanged = _lastInfo == null || !_lastInfo.HasSameContent(info);
 
@@ -507,12 +534,17 @@ public partial class MainForm : Form
                 pictureBox.Image = currentFrame.CreatePreviewBitmap();
 
                 ShowEquipmentInfo(info);
-                UpdateStatus($"识别完成：等级 {info.Level}，装备分数 {info.Score:0.##}");
+                UpdateStatus(RecognitionStatus(info));
                 Modules.Ocr.OcrDiagnostics.Instance.RecordUiUpdate(uiStart);
             }
             else if (!isContinuous)
             {
-                UpdateStatus($"识别完成：结果未变化，装备分数 {info.Score:0.##}");
+                UpdateStatus(RecognitionStatus(info));
+            }
+            else if (_lastValidation is { AllowsAutomaticAction: false })
+            {
+                ShowEquipmentInfo(info);
+                UpdateStatus(RecognitionStatus(info));
             }
 
             WriteDebugLog($"识别成功\n截图路径: {_lastScreenshotPath}\n原始文本:\n{info.RawText}");
@@ -583,8 +615,11 @@ public partial class MainForm : Form
                 {
                     var onBackpack = await Task.Run(() => _ocrEngine.HasBackpackTitle(screen.Mat), cancellationToken);
                     var advice = EvaluateAdvice(info).Advice;
-                    var shouldLock = onBackpack
-                        && Modules.Recommend.EnhancementAdvisor.ShouldRestoreEquipmentLock(advice);
+                    var trustAdvice = _lastValidation?.AllowsAutomaticAction == true;
+                    // 读数存疑时不按建议改锁。识别前解过锁的，先把锁还回去。
+                    var shouldLock = onBackpack && (trustAdvice
+                        ? Modules.Recommend.EnhancementAdvisor.ShouldRestoreEquipmentLock(advice)
+                        : unlockedForRecognition);
                     if (shouldLock)
                     {
                         var alreadyLocked = await Task.Run(() => _ocrEngine.FindLockedEquipmentButton(screen.Mat), cancellationToken);
@@ -730,6 +765,8 @@ public partial class MainForm : Form
         if (_isLoadingSettings)
             return;
         continuousRecognitionTimer.Enabled = IsEquipmentTabActive && chkContinuousRecognition.Checked;
+        if (!chkContinuousRecognition.Checked)
+            _continuousFrameGate.Invalidate();
         SaveSettingsFromControls();
         UpdateStatus(chkContinuousRecognition.Checked
             ? $"持续识别已开启，最短间隔 {numRecognitionInterval.Value:0.0} 秒"
@@ -901,6 +938,11 @@ public partial class MainForm : Form
         Modules.Ocr.OcrDiagnostics.Instance.RecordEvaluate(evaluateStart);
     }
 
+    private string RecognitionStatus(Modules.Ocr.EquipmentInfo info)
+        => _lastValidation is { AllowsAutomaticAction: false } validation
+            ? $"需复核：{validation.Summary}"
+            : $"识别完成：等级 {info.Level}，装备分数 {info.Score:0.##}";
+
     /// <summary>持续识别只接收结构完整的装备数据，避免强化动画中的残缺画面覆盖当前结果。</summary>
     private static bool IsValidEquipmentResult(Modules.Ocr.EquipmentInfo info)
     {
@@ -934,6 +976,17 @@ public partial class MainForm : Form
             return new(Modules.Recommend.EnhanceAdvice.None, string.Empty, string.Empty);
 
         var result = EvaluateAdvice(_lastInfo);
+        if (_lastValidation is { AllowsAutomaticAction: false } validation)
+        {
+            lblAdviceBadge.Text = "需复核";
+            lblAdviceBadge.ForeColor = E7Theme.Amber;
+            lblAdviceBadge.BackColor = E7Theme.Raised;
+            var explanation = validation.Summary + "。以下建议仅供对照，不会用于自动处置。" + result.Detail;
+            lblAdviceDetail.Text = FormatEquipmentExplanation(explanation);
+            toolTip.SetToolTip(lblAdviceDetail, explanation);
+            toolTip.SetToolTip(lblAdviceBadge, explanation);
+            return result;
+        }
 
         lblAdviceBadge.Text = result.Text;
         lblAdviceBadge.ForeColor = result.Advice switch

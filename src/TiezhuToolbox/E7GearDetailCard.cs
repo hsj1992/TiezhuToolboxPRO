@@ -139,7 +139,9 @@ internal sealed class E7GearDetailCard : UserControl
             _setIcon.Visible = setIcon != null;
             var locked = row.Item.LockStatus switch { GearLockStatus.Locked => "已锁", GearLockStatus.Unlocked => "未锁", _ => "锁定未知" };
             var location = row.Item.Location switch { GearLocation.Backpack => "背包", GearLocation.Storage => "保管库", _ => "位置未知" };
-            _state.Text = $"{locked} · {location} · {(row.Item.IsEquipped ? row.Item.EquippedHeroName ?? "穿戴英雄未知" : "未穿戴")}";
+            var mark = GearPresentation.MarkText(row.Mark);
+            var diff = row.Diff switch { GearDiffKind.Added => " · 新增", GearDiffKind.Changed => " · 变动", _ => "" };
+            _state.Text = $"{locked} · {location} · {(row.Item.IsEquipped ? row.Item.EquippedHeroName ?? "穿戴英雄未知" : "未穿戴")} · {(string.IsNullOrEmpty(mark) ? "未标记" : mark)}{diff}";
             _score.Text = $"实际分 {row.ActualScore:0.##}";
             _main.Text = $"主属性  {info.MainStatName} {info.MainStatValue}";
             _stats.SetStats(info.SubStats);

@@ -153,6 +153,15 @@ public sealed class GearAnalysisRow
     public GearAdviceCategory Category { get; init; }
     public double Speed { get; init; }
 
+    /// <summary>同一来源快照内的稳定键。重复装备 ID 会带上来源序号，避免标记串到另一件上。</summary>
+    public string WorkbenchKey { get; set; } = string.Empty;
+
+    /// <summary>用户在工具里的临时处理标记，不代表游戏内已经分解或上锁。</summary>
+    public GearWorkbenchMark Mark { get; set; }
+
+    public GearDiffKind Diff { get; set; }
+    public string DiffNote { get; set; } = string.Empty;
+
     public EquipmentInfo Info => Item.Info;
     public double ActualScore => Evaluation?.ActualScore ?? Item.Info.Score;
     public string AdviceText => Evaluation?.Advice.Text ?? "待核查";
