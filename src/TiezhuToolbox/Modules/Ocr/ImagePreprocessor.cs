@@ -14,6 +14,26 @@ public class ImagePreprocessor
     /// <summary>基准分辨率高度（横屏）。</summary>
     public const int BaseHeight = 720;
 
+    /// <summary>用 .NET 打开 Unicode 文件路径，再把字节交给 OpenCV 解码。</summary>
+    internal static Mat ReadImageFile(string path, ImreadModes mode)
+    {
+        byte[] bytes;
+        try
+        {
+            bytes = File.ReadAllBytes(path);
+        }
+        catch (IOException)
+        {
+            return new Mat();
+        }
+        catch (UnauthorizedAccessException)
+        {
+            return new Mat();
+        }
+
+        return bytes.Length == 0 ? new Mat() : Cv2.ImDecode(bytes, mode);
+    }
+
     /// <summary>
     /// 计算输入图像相对于基准分辨率的缩放比例。
     /// </summary>

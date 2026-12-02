@@ -164,7 +164,7 @@ public partial class OcrEngine : IDisposable
         var decodeStart = OcrDiagnostics.Instance.Begin();
         try
         {
-            return Cv2.ImRead(imagePath);
+            return ImagePreprocessor.ReadImageFile(imagePath, ImreadModes.Color);
         }
         finally
         {

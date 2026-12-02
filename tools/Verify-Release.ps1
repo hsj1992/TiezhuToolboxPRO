@@ -49,14 +49,15 @@ foreach ($name in $notices.Keys) {
 New-Item -ItemType Directory -Path $output | Out-Null
 $isolated = Join-Path $output '独立 验收'
 $working = Join-Path $output 'empty-cwd'
-$bundle = Join-Path $output 'bundle-extract'
+$unicodeMarker = [char]::ConvertFromUtf32(0x1F9EA)
+$bundle = Join-Path $output "bundle-extract-$unicodeMarker"
 $userRoot = Join-Path $output 'isolated-user'
 New-Item -ItemType Directory -Path $isolated, $working, $bundle, $userRoot | Out-Null
 $executable = Join-Path $isolated $executables[0].Name
 Copy-Item -LiteralPath $executables[0].FullName -Destination $executable
 $fixture = Join-Path $repository 'tools/OcrTest/Fixtures/OcrConversion/before-reforge.png'
 $expected = Get-Content -LiteralPath ([IO.Path]::ChangeExtension($fixture, '.expected.json')) -Raw | ConvertFrom-Json
-$sample = Join-Path $isolated '测试 截图.png'
+$sample = Join-Path $isolated "测试 截图 $unicodeMarker.png"
 Copy-Item -LiteralPath $fixture -Destination $sample
 $expectedHashes = @{}
 foreach ($folder in @('src/TiezhuToolbox/Assets', 'platform-tools')) {

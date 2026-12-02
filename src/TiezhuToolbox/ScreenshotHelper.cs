@@ -61,10 +61,6 @@ public static class ScreenshotHelper
         return path;
     }
 
-    /// <summary>诊断图（调试图/等级裁剪图）写入后调用，与原始截图共用数量治理。</summary>
-    internal static void NotifyDiagnosticSaved(string path)
-        => PruneOldScreenshots(GetScreenshotDirectory(), path, MaxSavedScreenshotCount, force: false);
-
     /// <summary>
     /// 只按原始截图计数，删除超出上限的最旧截图，并同步删除 OCR 生成的调试图和等级裁剪图。
     /// 清理失败不能影响本次截图及后续识别；调用频率按批/间隔节流。

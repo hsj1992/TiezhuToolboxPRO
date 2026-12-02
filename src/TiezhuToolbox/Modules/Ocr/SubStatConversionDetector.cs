@@ -11,7 +11,7 @@ internal sealed class SubStatConversionDetector : IDisposable
     {
         var path = Path.Combine(templateDirectory, "converted-substat.png");
         if (File.Exists(path))
-            _template = Cv2.ImRead(path, ImreadModes.Grayscale);
+            _template = ImagePreprocessor.ReadImageFile(path, ImreadModes.Grayscale);
     }
 
     public double Match(Mat image, Rect statLine, int panelWidth)

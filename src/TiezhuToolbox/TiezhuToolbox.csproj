@@ -10,7 +10,7 @@
     <RootNamespace>TiezhuToolbox</RootNamespace>
     <AssemblyTitle>铁柱工具箱PRO</AssemblyTitle>
     <Product>铁柱工具箱PRO</Product>
-    <Version>1.1.0</Version>
+    <Version>1.1.1</Version>
     <ApplicationIcon>Assets\AppIcon.ico</ApplicationIcon>
     <!-- 自包含、运行标识与单文件属性只属于发布：统一放在 Properties/PublishProfiles/win-x64.pubxml，
          普通 dotnet build 不再携带，避免引用本项目的可执行测试工程触发 NETSDK1151。 -->

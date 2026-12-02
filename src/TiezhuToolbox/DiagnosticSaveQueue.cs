@@ -282,11 +282,8 @@ public static class DiagnosticSaveQueue
         public override void Save()
         {
             var saveStart = Modules.Ocr.OcrDiagnostics.Instance.Begin();
-            if (_mat is { } mat && !mat.Empty())
-            {
-                Cv2.ImWrite(Path, mat);
-                ScreenshotHelper.NotifyDiagnosticSaved(Path);
-            }
+            if (_mat is { } mat && !mat.Empty() && Cv2.ImEncode(".png", mat, out var bytes))
+                ScreenshotHelper.SavePngBytes(bytes, Path);
             Modules.Ocr.OcrDiagnostics.Instance.RecordSave(saveStart);
         }
 

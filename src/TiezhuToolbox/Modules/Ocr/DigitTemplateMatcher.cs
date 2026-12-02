@@ -27,8 +27,10 @@ public class DigitTemplateMatcher : IDisposable
         foreach (var file in Directory.GetFiles(digitsDir, "*.png"))
         {
             var label = Path.GetFileNameWithoutExtension(file);
-            var mat = Cv2.ImRead(file, ImreadModes.Grayscale);
-            if (!mat.Empty())
+            var mat = ImagePreprocessor.ReadImageFile(file, ImreadModes.Grayscale);
+            if (mat.Empty())
+                mat.Dispose();
+            else
                 _templates[label] = mat;
         }
     }
