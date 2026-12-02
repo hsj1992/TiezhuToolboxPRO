@@ -106,9 +106,23 @@ internal static class NecklaceMainStatRegression
         noUse.SubStats = [new() { Name = "攻击力", Value = "30%" },
             new() { Name = "暴击率", Value = "15%" }, new() { Name = "暴击伤害", Value = "20%" },
             new() { Name = "速度", Value = "14" }];
-        var rejected = EnhancementAdvisor.Analyze(noUse, 24, 24, minimumDemandMatchScore: 0);
+        var attackSet = DemandDatabase.Instance.FindSet("攻击套装")
+            ?? throw new InvalidOperationException("攻击套装需求缺失");
+        // 补缺后攻击套装还有未入类别表的子类。只留原输出子类，才能继续证明主属性不适配且速度不够时放弃。
+        var onlyOutput = SetProfileMatcher.GetProfiles(attackSet)
+            .Where(profile => profile.Id != "atk-spd-chc-chd")
+            .Select(profile => SetProfileMatcher.CreateProfileKey(attackSet.Code, profile.Id))
+            .ToHashSet(StringComparer.Ordinal);
+        var rejected = EnhancementAdvisor.Analyze(noUse, 24, 24, minimumDemandMatchScore: 0,
+            disabledDemandProfiles: onlyOutput);
         Check(rejected.Advice == EnhanceAdvice.GiveUp && rejected.Detail.Contains("输出-项链")
-              && rejected.Detail.Contains("速度 14"), "无适配类别且速度未达标才放弃");
+              && rejected.Detail.Contains("速度 14"),
+            "只留输出子类时，无适配类别且速度未达标才放弃：" + rejected.Detail);
+        var live = EnhancementAdvisor.Analyze(noUse, 24, 24, minimumDemandMatchScore: 0);
+        Check(live.Advice == EnhanceAdvice.Keep
+              && live.Detail.Contains("0809类别表未覆盖该属性组合，沿用需求匹配评估")
+              && live.Detail.Contains("适用子类"),
+            "补入的攻击套装子类未入类别表，生命项链沿用需求匹配：" + live.Detail);
         Check(EnhancementAdvisor.Analyze(noUse, 24, 24, minimumDemandMatchScore: 0,
             criticalNecklaceMainStatRule: false).Advice == EnhanceAdvice.Keep, "开关关闭后不应筛选类别");
         noUse.SubStats[3].Value = "15";

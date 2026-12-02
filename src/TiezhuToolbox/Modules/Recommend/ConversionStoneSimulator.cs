@@ -85,7 +85,8 @@ public static class ConversionStoneSimulator
         IReadOnlySet<string>? disabledProfileKeys = null,
         int conversionStonePercent = 100,
         bool necklaceMainStatRule = false,
-        double offStatPenaltyScale = 1)
+        double offStatPenaltyScale = 1,
+        CustomDemandProfileSnapshot? customProfiles = null)
     {
         if (!enabled || info.EnhanceLevel != 15 || info.SubStats.Count != 4)
             return NotApplied(info);
@@ -105,9 +106,9 @@ public static class ConversionStoneSimulator
 
         var baseScore = EquipmentScoreCalculator.Calculate(working.SubStats);
         var baseProfileScore = preferProfileScore
-            ? ProfileWeightedScore(working, disabledProfileKeys, necklaceMainStatRule, offStatPenaltyScale)
+            ? ProfileWeightedScore(working, disabledProfileKeys, necklaceMainStatRule, offStatPenaltyScale, customProfiles)
             : 0;
-        var baseDemand = preferProfileScore ? 0 : BestDemand(working, disabledProfileKeys, necklaceMainStatRule, offStatPenaltyScale);
+        var baseDemand = preferProfileScore ? 0 : BestDemand(working, disabledProfileKeys, necklaceMainStatRule, offStatPenaltyScale, customProfiles);
         var targets = AllowedTargets(working);
         if (targets.Count == 0)
             return NotApplied(info);
@@ -140,12 +141,12 @@ public static class ConversionStoneSimulator
                 if (!preferProfileScore && best != null && score < best.Score - ScoreEpsilon)
                     continue;
                 var profileScore = preferProfileScore
-                    ? ProfileWeightedScore(candidate, disabledProfileKeys, necklaceMainStatRule, offStatPenaltyScale)
+                    ? ProfileWeightedScore(candidate, disabledProfileKeys, necklaceMainStatRule, offStatPenaltyScale, customProfiles)
                     : 0;
                 // 侧写优先模式下需求匹配度不参与比较，跳过这次全子类匹配。
                 var demand = preferProfileScore
                     ? 0
-                    : BestDemand(candidate, disabledProfileKeys, necklaceMainStatRule, offStatPenaltyScale);
+                    : BestDemand(candidate, disabledProfileKeys, necklaceMainStatRule, offStatPenaltyScale, customProfiles);
                 if (best == null || IsBetter(preferProfileScore, score, profileScore, demand,
                         best.Score, best.ProfileScore, best.Demand))
                 {
@@ -207,11 +208,11 @@ public static class ConversionStoneSimulator
     /// 只取轻量子类评分，不生成英雄配装列表。
     /// </summary>
     private static double ProfileWeightedScore(EquipmentInfo info, IReadOnlySet<string>? disabledProfileKeys,
-        bool necklaceMainStatRule, double offStatPenaltyScale)
+        bool necklaceMainStatRule, double offStatPenaltyScale, CustomDemandProfileSnapshot? customProfiles)
     {
         var plainScore = EquipmentScoreCalculator.Calculate(info.SubStats);
         var entry = SetProfileMatcher.ScoreProfiles(info, top: 1, disabledProfileKeys: disabledProfileKeys,
-            necklaceMainStatRule: necklaceMainStatRule, offStatPenaltyScale: offStatPenaltyScale).FirstOrDefault();
+            necklaceMainStatRule: necklaceMainStatRule, offStatPenaltyScale: offStatPenaltyScale, customProfiles: customProfiles).FirstOrDefault();
         if (entry == null)
             return necklaceMainStatRule && EquipmentRules.DetectPart(info.Quality) == EquipmentPart.Necklace
                 ? 0 : plainScore;
@@ -247,11 +248,11 @@ public static class ConversionStoneSimulator
         };
 
     private static double BestDemand(EquipmentInfo info, IReadOnlySet<string>? disabledProfileKeys,
-        bool necklaceMainStatRule, double offStatPenaltyScale)
+        bool necklaceMainStatRule, double offStatPenaltyScale, CustomDemandProfileSnapshot? customProfiles)
     {
         // 只需最佳子类的匹配度分数，走轻量评分入口，不构建英雄列表。
         var entries = SetProfileMatcher.ScoreProfiles(info, top: 1, disabledProfileKeys: disabledProfileKeys,
-            necklaceMainStatRule: necklaceMainStatRule, offStatPenaltyScale: offStatPenaltyScale);
+            necklaceMainStatRule: necklaceMainStatRule, offStatPenaltyScale: offStatPenaltyScale, customProfiles: customProfiles);
         return entries.Count == 0 ? 0 : entries[0].Score;
     }
 

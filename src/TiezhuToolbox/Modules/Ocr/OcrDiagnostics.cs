@@ -28,7 +28,10 @@ public sealed record OcrDiagnosticsSnapshot(
     double TotalProcessorSeconds)
 {
     public static OcrDiagnosticsSnapshot Take() => TakeInternal(null);
-    internal static OcrDiagnosticsSnapshot TakeInternal(OcrDiagnostics? source) => new(
+    internal static OcrDiagnosticsSnapshot TakeInternal(OcrDiagnostics? source)
+    {
+        using var process = Process.GetCurrentProcess();
+        return new(
         source?._modelInit.ToStats() ?? new(0, 0),
         source?._screenshot.ToStats() ?? new(0, 0),
         source?._decode.ToStats() ?? new(0, 0),
@@ -42,9 +45,10 @@ public sealed record OcrDiagnosticsSnapshot(
         source?._navWait.ToStats() ?? new(0, 0),
         GC.GetTotalAllocatedBytes(precise: true),
         GC.GetGCMemoryInfo().HeapSizeBytes,
-        Environment.WorkingSet,
-        Process.GetCurrentProcess().HandleCount,
-        Process.GetCurrentProcess().TotalProcessorTime.TotalSeconds);
+        process.PrivateMemorySize64,
+        process.HandleCount,
+        process.TotalProcessorTime.TotalSeconds);
+    }
 }
 
 /// <summary>

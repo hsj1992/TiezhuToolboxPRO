@@ -53,7 +53,7 @@ internal sealed class CompactOverlayForm : Form
         _heroFont = new Font(Font.FontFamily, 9F);
         _statusFont = new Font(Font.FontFamily, 8F);
 
-        _preset = MakeLabel(_presetFont, E7Theme.Gold, new Rectangle(Px(14), Px(10), Px(180), Px(22)));
+        _preset = MakeLabel(_presetFont, E7Theme.AccentText, new Rectangle(Px(14), Px(10), Px(180), Px(22)));
         _preset.Cursor = Cursors.Hand;
         _preset.Click += (_, _) => PresetCycleRequested?.Invoke(this, EventArgs.Empty);
         _close = MakeLabel(_presetFont, E7Theme.Muted, new Rectangle(ClientSize.Width - Px(32), Px(6), Px(24), Px(24)));
@@ -88,13 +88,29 @@ internal sealed class CompactOverlayForm : Form
 
     private ContextMenuStrip CreateMenu()
     {
-        var menu = new ContextMenuStrip { ShowImageMargin = false, Font = Font };
+        var menu = new ContextMenuStrip
+        {
+            ShowImageMargin = false,
+            Font = Font,
+            Renderer = new ToolStripProfessionalRenderer(new OverlayMenuColors()),
+        };
+        menu.Opening += (_, _) => menu.ForeColor = E7Theme.Text;
         menu.Items.Add(MenuItem("复制装备属性", (_, _) => CopyRequested?.Invoke(this, EventArgs.Empty)));
         menu.Items.Add(MenuItem("一键上锁", (_, _) => LockRequested?.Invoke(this, EventArgs.Empty)));
         menu.Items.Add(MenuItem("打开配装工坊", (_, _) => WorkshopRequested?.Invoke(this, EventArgs.Empty)));
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add(MenuItem("退出悬浮", (_, _) => Close()));
         return menu;
+    }
+
+    private sealed class OverlayMenuColors : ProfessionalColorTable
+    {
+        public override Color ToolStripDropDownBackground => E7Theme.Surface;
+        public override Color MenuBorder => E7Theme.Border;
+        public override Color MenuItemBorder => E7Theme.InputBorder;
+        public override Color MenuItemSelected => E7Theme.Hover;
+        public override Color SeparatorDark => E7Theme.Border;
+        public override Color SeparatorLight => E7Theme.Surface;
     }
 
     private ToolStripMenuItem MenuItem(string text, EventHandler onClick)

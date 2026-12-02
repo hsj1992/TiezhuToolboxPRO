@@ -1,0 +1,6 @@
+{
+  "events": [
+    { "kind": "capture", "image": "../OcrConversion/converted.png" }
+  ],
+  "expectedError": "无法确认当前游戏界面"
+}

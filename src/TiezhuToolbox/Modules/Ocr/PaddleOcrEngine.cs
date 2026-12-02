@@ -11,7 +11,17 @@ namespace TiezhuToolbox.Modules.Ocr;
 public class PaddleOcrEngine : IDisposable
 {
     /// <summary>检测到的文本框。</summary>
-    public sealed record TextBox(string Text, Rect Box, float Score);
+    public sealed record TextBox(string Text, Rect Box, float Score)
+    {
+        /// <summary>字符识别分数，与检测框 Score 分开；不是经过校准的正确率。</summary>
+        public RecognizedText? Recognition { get; init; }
+    }
+
+    public sealed record RecognizedText(string Text, IReadOnlyList<float> CharacterScores)
+    {
+        public float MeanConfidence => CharacterScores.Count == 0 ? 0 : CharacterScores.Average();
+        public float MinimumConfidence => CharacterScores.Count == 0 ? 0 : CharacterScores.Min();
+    }
 
     private const int DetLimitSideLen = 736;
     private const float DetThresh = 0.3f;
@@ -27,8 +37,9 @@ public class PaddleOcrEngine : IDisposable
     private readonly string _detOutputName;
     private readonly string _recOutputName;
 
-    public PaddleOcrEngine(string modelDir)
+    public PaddleOcrEngine(string modelDir, PaddleOcrOptions? options = null)
     {
+        options?.Validate();
         var initStart = OcrDiagnostics.Instance.Begin();
         var detPath = Path.Combine(modelDir, "ch_PP-OCRv4_det_infer.onnx");
         var recPath = Path.Combine(modelDir, "ch_PP-OCRv4_rec_infer.onnx");
@@ -36,8 +47,16 @@ public class PaddleOcrEngine : IDisposable
         if (!File.Exists(detPath) || !File.Exists(recPath) || !File.Exists(dictPath))
             throw new FileNotFoundException($"PaddleOCR 模型文件缺失: {modelDir}");
 
-        _det = new InferenceSession(detPath);
-        _rec = new InferenceSession(recPath);
+        _det = CreateSession(detPath, options?.DetectionThreads ?? 0, options?.AllowSpinning ?? true);
+        try
+        {
+            _rec = CreateSession(recPath, options?.RecognitionThreads ?? 0, options?.AllowSpinning ?? true);
+        }
+        catch
+        {
+            _det.Dispose();
+            throw;
+        }
         _detInputName = _det.InputMetadata.Keys.First();
         _recInputName = _rec.InputMetadata.Keys.First();
         _detOutputName = _det.OutputMetadata.Keys.First();
@@ -49,6 +68,14 @@ public class PaddleOcrEngine : IDisposable
         keys.Add(" ");
         _keys = keys.ToArray();
         OcrDiagnostics.Instance.RecordModelInit(initStart);
+    }
+
+    private static InferenceSession CreateSession(string path, int threads, bool spinning)
+    {
+        if (threads == 0 && spinning) return new InferenceSession(path);
+        using var options = new SessionOptions { IntraOpNumThreads = threads };
+        if (!spinning) options.AddSessionConfigEntry("session.intra_op.allow_spinning", "0");
+        return new InferenceSession(path, options);
     }
 
     /// <summary>
@@ -63,9 +90,9 @@ public class PaddleOcrEngine : IDisposable
             using var crop = ImagePreprocessor.Crop(img, box);
             if (crop.Empty())
                 continue;
-            var text = RecognizeLine(crop);
-            if (!string.IsNullOrWhiteSpace(text))
-                results.Add(new TextBox(text, box, score));
+            var recognition = RecognizeLineWithConfidence(crop);
+            if (!string.IsNullOrWhiteSpace(recognition.Text))
+                results.Add(new TextBox(recognition.Text, box, score) { Recognition = recognition });
         }
         return results;
     }
@@ -127,10 +154,7 @@ public class PaddleOcrEngine : IDisposable
                         if (r.Width < 4 || r.Height < 4)
                             continue;
 
-                        // 平均置信度
-                        using var mask = new Mat(resizeH, resizeW, MatType.CV_8UC1, Scalar.Black);
-                        Cv2.DrawContours(mask, new[] { contour }, -1, Scalar.White, -1);
-                        var score = (float)Cv2.Mean(probMap, mask).Val0;
+                        var score = (float)DetectionContourScorer.Mean(probMap, contour, r);
                         if (score < DetBoxThresh)
                             continue;
 
@@ -169,9 +193,12 @@ public class PaddleOcrEngine : IDisposable
     /// CRNN 单行文本识别。
     /// </summary>
     public string RecognizeLine(Mat lineImg)
+        => RecognizeLineWithConfidence(lineImg).Text;
+
+    public RecognizedText RecognizeLineWithConfidence(Mat lineImg)
     {
         if (lineImg.Empty())
-            return string.Empty;
+            return new RecognizedText(string.Empty, Array.Empty<float>());
 
         var recStart = OcrDiagnostics.Instance.Begin();
         var ratio = lineImg.Width / (double)lineImg.Height;
@@ -195,38 +222,49 @@ public class PaddleOcrEngine : IDisposable
             using var outputs = _rec.Run(runOptions, new[] { _recInputName }, new[] { inputOrtValue }, new[] { _recOutputName });
             var outputOrt = outputs[0];
             var span = outputOrt.GetTensorDataAsSpan<float>();
-            var c = _keys.Length;
-            var t = span.Length / c;
-
-            // CTC 解码：去重并跳过 blank(0)
-            var sb = new System.Text.StringBuilder();
-            var prevIndex = -1;
-            for (var i = 0; i < t; i++)
-            {
-                var maxIndex = 0;
-                var maxValue = float.MinValue;
-                var offset = i * c;
-                for (var j = 0; j < c; j++)
-                {
-                    var val = span[offset + j];
-                    if (val > maxValue)
-                    {
-                        maxValue = val;
-                        maxIndex = j;
-                    }
-                }
-                if (maxIndex > 0 && maxIndex != prevIndex && maxIndex < _keys.Length)
-                    sb.Append(_keys[maxIndex]);
-                prevIndex = maxIndex;
-            }
+            var recognized = DecodeCtc(span, _keys);
 
             OcrDiagnostics.Instance.RecordRecognizeLine(recStart);
-            return sb.ToString();
+            return recognized;
         }
         finally
         {
             System.Buffers.ArrayPool<float>.Shared.Return(rented);
         }
+    }
+
+    /// <summary>CTC 合并连续字符，同一字符段取最大分数，空白段不贡献置信度。</summary>
+    public static RecognizedText DecodeCtc(ReadOnlySpan<float> probabilities, IReadOnlyList<string> keys)
+    {
+        if (keys.Count == 0 || probabilities.Length % keys.Count != 0)
+            throw new ArgumentException("CTC 输出维度与字典不一致");
+        var text = new System.Text.StringBuilder();
+        var scores = new List<float>();
+        var previous = -1;
+        for (var offset = 0; offset < probabilities.Length; offset += keys.Count)
+        {
+            var winner = 0;
+            var best = float.NegativeInfinity;
+            for (var index = 0; index < keys.Count; index++)
+            {
+                var value = probabilities[offset + index];
+                if (!float.IsFinite(value)) throw new InvalidDataException("CTC 输出含无效分数");
+                if (value > best) { best = value; winner = index; }
+            }
+            if (winner > 0)
+            {
+                var score = Math.Clamp(best, 0, 1);
+                if (winner != previous)
+                {
+                    text.Append(keys[winner]);
+                    scores.Add(score);
+                }
+                else
+                    scores[^1] = Math.Max(scores[^1], score);
+            }
+            previous = winner;
+        }
+        return new RecognizedText(text.ToString(), scores.AsReadOnly());
     }
 
     /// <summary>

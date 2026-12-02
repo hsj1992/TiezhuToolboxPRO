@@ -6,19 +6,19 @@
 
 ## 技术栈
 
-- **.NET 9 / C#（net9.0-windows）+ WinForms**：主程序，单文件自包含发布（win-x64）
+- **.NET 10 LTS / C#（net10.0-windows）+ WinForms**：主程序，单文件自包含发布（win-x64）
 - **AntdUI 2.4.3**：现代化控件库，顶部工具栏（Select/Input/Button）与底部设置区（InputNumber/Select/Checkbox）全部使用 AntdUI 控件；注意其事件签名为自定义委托（IntEventHandler/BoolEventHandler/DecimalEventHandler），Button.Type 用 TTypeMini 枚举
 - **OpenCvSharp4**：图像处理（裁剪、掩码、连通域、模板匹配）
 - **Microsoft.ML.OnnxRuntime + PaddleOCR PP-OCRv4 ONNX**：文本检测（det）+ 单行识别（rec），唯一的 OCR 引擎
 - **ADB（外部进程）**：截图，不依赖任何 adb 托管库
-- 无测试框架；回归验证靠 `tools/OcrTest` 控制台工具跑样本截图
+- 核心逻辑使用 xUnit（`tests/TiezhuToolbox.Tests`）；OCR、界面及生命周期回归使用 `tools/OcrTest` 控制台工具
 
 ## 目录结构
 
 ```
 src/TiezhuToolbox/            主程序（WinForms）
 ├── Program.cs                入口
-├── MainForm.cs / .Designer.cs 主界面与装备强化逻辑；AntdUI 页签包含装备强化、装备扫描、装备分析、自动强化、星之铁匠铺、需求分析、软件设置。
+├── MainForm.cs / .Designer.cs 主界面与装备强化逻辑；AntdUI 页签包含装备强化、装备扫描、装备分析、自动强化、需求分析、软件设置。
 ├── MainForm.Tabs.cs          页签装配、设置持久化和页签间识别启停。
 ├── MainForm.GearAnalysis.cs  装备库批量分析页：导入 gear.txt / 本次扫描、统一评价、筛选排序与单件详情。
 ├── DemandBrowserControl.cs   只读套装需求浏览器，展示子类权重和英雄完整配装组合。
@@ -38,7 +38,6 @@ src/TiezhuToolbox/            主程序（WinForms）
 │   ├── ImagePreprocessor.cs  裁剪、数字区域预处理、Mat→Bitmap
 │   ├── EquipmentScoreCalculator.cs 装备分数计算（民间算法，只统计副属性）
 │   └── EquipmentInfo.cs      识别结果模型
-├── Modules/StarForge/        星之铁匠铺四副属性 OCR、目标匹配和 ADB 自动变更闭环
 ├── Modules/GearScan/         Windows pktmon 抓包、PCAPNG/TCP 重组、游戏循环 XOR 传输层解码、
 │                             LZ4/MessagePack 本地解析、离线 .pcapng/.txt 导入与 Fribbels gear.txt 导出；
 │                             GearImportService 将 gear.txt 映射为中文 EquipmentInfo 并逐件诊断；不调用远程解析服务。
@@ -65,7 +64,7 @@ src/TiezhuToolbox/            主程序（WinForms）
 │                             默认开启速度套必须带速度、按百里类别筛选项链用途主属性（速度散件独立评估）
 │                             （速度套规则在转换模拟之后对 EffectiveInfo 检查，转换补速达标不再误判放弃）
 ├── Assets/PaddleOCR/         ONNX 模型 + 字典（构建时拷贝到输出目录，勿删）
-├── Assets/Sound/音效.mp3     自动强化停止提示音（构建时拷贝到输出目录）
+├── Assets/Sound/音效.wav     自动强化停止提示音（PCM，构建时拷贝到输出目录）
 ├── Assets/Templates/digits/  数字模板（88.png、85_mask.png、88_mask.png 等）
 └── Assets/HeroData/          人工维护需求数据与静态图片：
     ├── demand-profiles.json  唯一需求数据源（23套装、属性子类、英雄配装、八维权重）
@@ -97,14 +96,22 @@ cd tools/OcrTest && dotnet run -- --ui-smoke             # ADB 顶栏交互、�
 cd tools/OcrTest && dotnet run -- --config-smoke         # 软件设置持久化/恢复默认
 cd tools/OcrTest && dotnet run -- --lifetime-smoke       # 解析取消、关闭等待、退出期间禁止新识别、重复关闭
 cd tools/OcrTest && dotnet run -- --frame-smoke          # 换帧取消后旧帧释放权、Dispose 幂等、诊断文件名派生、诊断队列排空/关闭/重启
+cd tools/OcrTest && dotnet run -- --evaluation-smoke     # 后台评估快照、设置防抖、过期结果抑制、推荐卡片复用与关闭收尾
+cd tools/OcrTest && dotnet run -- --workshop-smoke [gear.txt] # 配装目标输入、异步取消、保存失效和关闭等待；可选全量库存
+cd tools/OcrTest && dotnet run -- --integration-soak --iterations 700 --json <报告.json> # 离线反复 OCR/缓存证据/双路线评价/需求版本/诊断排空，记录内存与句柄
+cd tools/OcrTest && dotnet run -- --ocr-confidence       # 真实截图字段来源、字符置信度、局部复核与自动处置保护
+cd tools/OcrTest && dotnet run -- --automation-replay <scenario.json> # 使用正式模板和 OCR 的本地截图回放，点击仅核对脚本，不调用 ADB
 cd tools/OcrTest && dotnet run -- --notify-smoke         # 自动强化完成提示音资源与任务栏提醒调用
 cd tools/OcrTest && dotnet run                          # 固定 OCR 样本逐字段预期回归
 cd tools/OcrTest && dotnet run -- --screenshots <目录> [文件名...] --templates <模板目录> # 指定样本/模板；缺失输入退出2，预期不符退出1
 cd tools/OcrTest && dotnet run -- --benchmark [路径...] [--warmup N] [--runs N] [--json <文件>] # 性能基准：OCR 文件/内存入口、轻量评分、转换模拟，输出 p50/p95/分配/det/rec 次数
+cd tools/OcrTest && dotnet run -- --ocr-experiment --rounds 3 --runs 12 --warmup 3 --json <文件> [--reference <基线.json>] [--profiles default,4-4-off] # 固定内存帧、字段/复核指纹、逐样本 p50/p95 与参数对照
+cd tools/OcrTest && dotnet run -- --contour-benchmark <结果.json> # 整图与局部掩码的三轮独立基准
 dotnet test tests/TiezhuToolbox.Tests/TiezhuToolbox.Tests.csproj # 分数、强化建议、转换模拟、子类评分、识别校验、画面去重和锁定唯一性
 dotnet run --project tools/DemandDataRefresh -- --self-test # 需求增量合并不变式，不访问网络
 dotnet run --project tools/DemandCollector -- --sync [--dry-run] [--previous <旧heroes.json>] # 拉取当前赛季并相对上次快照增量合并；首次只保存基线
 dotnet publish src/TiezhuToolbox -c Release -p:PublishProfile=win-x64  # 单文件自包含发布（配置在 Properties/PublishProfiles/win-x64.pubxml；仅 -r 不会自动加载发布配置；普通 build 不带这些属性，避免引用工程的测试项目 NETSDK1151）
+pwsh -File tools/Verify-Release.ps1 -PublishDirectory <发布目录> -OutputDirectory <全新验收目录> # 两次隔离启动单个EXE、资源哈希和固定OCR，成功后再打包
 ```
 
 样本截图：主程序 `bin/.../screenshots/` 下有多张历史 ADB 截图（85/+0、85/+3、85/+6、85/+9、88/+3、88/+9 各档），回归时一起跑。
@@ -114,6 +121,9 @@ dotnet publish src/TiezhuToolbox -c Release -p:PublishProfile=win-x64  # 单文�
 - 注释、提交信息用中文；提交信息采用 `feat: / fix:` 等前缀。
 - **截图内存直通**：截图流程是 `ADB PNG 字节（AdbHelper.CapturePngBytes）→ ScreenshotFrame 一次解码 → 同帧页面检测/OCR/预览`；
   点击或导航后必须重新截取新帧，绝不跨点击复用旧帧；`AdbHelper.ScreenshotPng(Bitmap)` 与 OcrEngine 的文件入口仅作旧接口适配层保留。
+- ContinuousFrameGate 必须用 EquipmentInfo.Copy 保留 OCR 字段证据；需复核字段不得进入可信缓存，输入指纹也须复制。系统时间倒退时重新识别。
+- 发布包自检使用显式 `--self-check <report.json> [screenshot.png]`，不启动主窗体/用户设置、不联网，仅执行随包 ADB version。
+  `tools/Verify-Release.ps1` 校验资源哈希与固定 OCR；发布工作流须在打包前完成隔离验收。详见 `docs/integration-acceptance-2026-10-01.md`。
 - **诊断写盘走 DiagnosticSaveQueue**：原始截图与调试图（`*_debug.png`/`*_level.png`）由后台队列写盘（限 8 项/64 MiB，
   失败诊断优先、队列满时淘汰普通调试项），识别主路径不等待编码与磁盘 IO；截图文件名含帧序号（`fNNNNNN`），
   截图清理按批/间隔节流触发，不再每帧枚举目录；关闭窗体时排空队列。
@@ -124,9 +134,25 @@ dotnet publish src/TiezhuToolbox -c Release -p:PublishProfile=win-x64  # 单文�
   以及需求数据版本（DemandDatabase.UpdatedAt + CustomDemandProfileStore.DataVersion），数据或开关变化即失效。
 - 装备库批量分析与截图识别共用 EquipmentEvaluationService / EvaluationOptions；批量只做轻量子类评分，选中单件后再加载英雄推荐。
   缺少锁定字段 l 显示“未知”，不得默认为未锁；异常条目记录诊断，不静默丢弃。
+- 配装工坊可设置速度/暴击/生命/防御面板下限（0 不限制）；无目标沿用原算法，有目标由 HeroTargetOptimizer 联合搜索六件。
+  目标只用当前实际属性，不计未执行的转换/重铸；复用 HeroPanelEstimator 数值入口，禁止解析展示文案或混入模拟词条。
+  继续遵守套装组合、借装范围、项链规则和装备 ID 唯一性；节点上限 250000，达到上限必须说明未穷尽，不能声称库存无解。
+  工坊异步搜索可取消，关闭等待收尾；修改条件后禁止保存旧结果，保存目标与达标状态。详见 `docs/hero-panel-target-search.md`。
+- 截图展示由 EquipmentPresentation 后台生成分数、建议和双路线推荐；设置变化合并 150ms，识别到新装备立即提交。
+  请求须深拷贝装备、捕获 EvaluationOptions 与 CustomDemandProfileSnapshot；单个计算在途，旧请求取消且不得覆盖新结果。
+  结果应用与任务登记收尾显式派发到 UI 线程，关闭等待全部任务；等待期间显示“正在更新”，悬浮窗复用同次评估。
+  推荐卡片按内容与 DPI 复用。转换是否必需及过渡建议使用 EnhanceAdviceResult.Conversion / IsTransitional，禁止从中文文案反推。
 - 分段计时与计数（模型初始化/截图/解码/页面检测/det/rec/解析/评估/UI/保存/导航等待）在 `OcrDiagnostics`，
   默认关闭，基准与诊断时开启；`--benchmark` 报告 p50/p95、托管分配与 det/rec/解码次数。
+- 检测置信度采用轮廓外接框内的局部掩码，ROI 借用概率图，父 Mat/OrtValue 必须保持存活；不得改归一化或检测阈值。
+  ONNX 保持原默认线程数和自旋策略，参数实验未达到三轮稳定提速标准，勿只凭单轮改默认。报告见 `docs/ocr-performance-third-batch.md`。
 - **PaddleOCR 输入必须是 3 通道 BGR**：`PaddleOcrEngine.ToNormalizedTensor` 内部会把灰度/BGRA 转 BGR（直接按 3 通道读会越界崩溃，已踩过坑），调用方无需额外处理。
+- `PaddleOcrEngine.RecognizeLineWithConfidence` 保留 CTC 字符分数；检测框分数与识别分数分开，均不是校准后的正确率。
+  `EquipmentInfo.OcrEvidence` 记录字段来源、区域、分数和复核状态；关键字符低置信时局部重读，重读不一致不改原值，交给 EquipmentValidator 标为需复核。
+  等级模板低置信及锁遮挡后的规则推测也须复核；只有标点低分不单独触发。数值相同但校验状态变化时必须刷新界面。
+- 自动强化通过 IAutomationRuntime / IAutomationPerception 隔离 ADB、时钟、页面检测和 OCR；等待使用单调时间。
+  判定与复核结果必须携带所属 ScreenshotFrame，后续按钮只能来自当前且尚未点击过的帧；返回键前也要截新帧确认强化页。
+  离线回放格式及验证边界见 `docs/automation-replay-and-ocr-confidence.md`；依赖注入回放测试包含在 xUnit 中，不连接模拟器。
 - 截图走 `adb exec-out screencap -p` 并以**二进制**读取；不要改成 `adb shell screencap`（Windows 下 CRLF 转换会损坏 PNG）。
 - 截图识别前自动检测背包右下角「转换」按钮（OCR 右下角区域，仅认“转换”两字）：
   若同时在背包详情卡右上角看到白底黑锁的「已锁」按钮，先点击解锁（变成深色开锁），再点转换；
@@ -149,8 +175,8 @@ dotnet publish src/TiezhuToolbox -c Release -p:PublishProfile=win-x64  # 单文�
   手动连接成功后必须选中该地址对应的在线设备；直接切换“当前设备”会同步地址框与状态栏，无需重复连接。
   普通刷新、启动自动连接保留已选设备；目标地址未出现在在线设备列表时不得冒充切换成功。
   连接和刷新异步执行，等待期间禁用重复操作；连接失败保留原始错误，不用设备刷新状态覆盖。
-  自动强化/星之铁匠铺运行期间锁定设备切换与连接操作，避免显示设备与正在操作的设备不一致。
-- 自动强化无论因保留好装备、达到上限、用户停止还是出错而结束，都播放 `Assets/Sound/音效.mp3`，并把任务栏按钮着色/闪烁直到用户点回窗口；关闭程序时的收尾停止不提示。验证：`dotnet run --project tools/OcrTest -- --notify-smoke`。
+  自动强化运行期间锁定设备切换与连接操作，避免显示设备与正在操作的设备不一致。
+- 自动强化因保留好装备、达到上限、用户停止或出错结束时，通过 Windows PlaySound 播放 `Assets/Sound/音效.wav`，并把任务栏按钮着色/闪烁直到用户点回窗口；关闭程序时的收尾停止不提示。验证：`dotnet run --project tools/OcrTest -- --notify-smoke`。
 - 多开模拟器：连接成功的 ADB 地址自动记入地址框下拉历史（最多 8 个，成功判定为 adb 输出含 "connected"），程序启动时后台自动连接全部历史地址；设备列表刷新会保留当前选中的设备 serial。
 - `demand-profiles.json` 是唯一需求真源，后续只通过仓库提交人工维护；禁止重新加入运行时联网覆盖或用户英雄配置。
 - 赛季需求刷新（零人工校对流程）：`tools/DemandCollector --sync` 拉取当前赛季并相对 `tmp/hero-snapshots/latest.json` 增量合并；

@@ -178,6 +178,30 @@ public class SetProfileMatcherTests
         Assert.True(scores[0].Score > scores[^1].Score);
     }
 
+    [Fact]
+    public void Flat_and_percent_attack_share_coverage_and_add_their_values()
+    {
+        var profile = Profile("atk-spd", "输出", ["攻击力", "速度"], 1);
+        profile.Weights["攻击力"] = 23.46;
+        profile.Weights["速度"] = 6;
+        var set = new DemandSet { Code = "set_att", Name = "攻击套装", Profiles = [profile] };
+        var info = new EquipmentInfo
+        {
+            Level = 85,
+            Quality = "传说武器",
+            SetName = set.Name,
+            SubStats =
+            {
+                new SubStat { Name = "攻击力", Value = "20%" },
+                new SubStat { Name = "速度", Value = "3" },
+                new SubStat { Name = "攻击力", Value = "39" },
+            },
+        };
+        var result = Assert.Single(SetProfileMatcher.ScoreProfiles(info, set));
+        Assert.Equal(new[] { "攻击力", "速度" }, result.MatchedStats);
+        Assert.Equal(100, result.Score);
+    }
+
     private static DemandProfile Profile(string id, string name, IEnumerable<string> stats, double weight)
     {
         var keys = new[] { "攻击力", "生命值", "防御力", "速度", "暴击率", "暴击伤害", "效果命中", "效果抗性" };
@@ -298,8 +322,9 @@ public class ProgressionPresetTests
     {
         Assert.Equal("继续强化 +6", OverlayBrief.ActionText(
             new EnhanceAdviceResult(EnhanceAdvice.Continue, "继续强化", string.Empty), 3));
-        Assert.Equal("保留(转换)", OverlayBrief.ActionText(
-            new EnhanceAdviceResult(EnhanceAdvice.Keep, "需转换达标后保留", string.Empty), 15));
+        Assert.Equal("转换达标后保留", OverlayBrief.ActionText(
+            new EnhanceAdviceResult(EnhanceAdvice.Keep, "需转换达标后保留", string.Empty)
+            { Conversion = ConversionRequirement.Required }, 15));
         Assert.Equal("建议放弃", OverlayBrief.ActionText(
             new EnhanceAdviceResult(EnhanceAdvice.GiveUp, "低速低泛用，建议放弃", string.Empty), 6));
         Assert.Equal("42 / 重铸 61", OverlayBrief.ScoreLine(42, 61));

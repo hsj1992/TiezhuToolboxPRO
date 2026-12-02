@@ -246,6 +246,8 @@ public sealed class GearSnapshot
 
 public sealed class GearWorkbenchSource
 {
+    public HashSet<string> HeroIds { get; set; } = new(StringComparer.Ordinal);
+    public HashSet<string> HeroRosterKeys { get; set; } = new(StringComparer.Ordinal);
     public Dictionary<string, string> Marks { get; set; } = new(StringComparer.Ordinal);
     public GearSnapshot? Latest { get; set; }
 }
@@ -275,12 +277,10 @@ public sealed class GearDiffResult
 public sealed class GearWorkbenchSession
 {
     private readonly string _path;
-    private readonly GearWorkbenchFile _file;
 
-    internal GearWorkbenchSession(string path, GearWorkbenchFile file, string sourceKey, string note, GearDiffResult diff)
+    internal GearWorkbenchSession(string path, string sourceKey, string note, GearDiffResult diff)
     {
         _path = path;
-        _file = file;
         SourceKey = sourceKey;
         Note = note;
         Diff = diff;
@@ -293,18 +293,16 @@ public sealed class GearWorkbenchSession
 
     public void SetMark(string workbenchKey, GearWorkbenchMark mark)
     {
-        if (!_file.Sources.TryGetValue(SourceKey, out var source))
-            return;
-        if (mark == GearWorkbenchMark.None)
-            source.Marks.Remove(workbenchKey);
-        else
-            source.Marks[workbenchKey] = mark.ToString();
-        GearWorkbenchStore.Save(_path, _file);
+        if (SaveError != null)
+            throw new InvalidOperationException("当前装备快照未保存，无法保存处理标记。");
+        GearWorkbenchStore.SetMark(_path, SourceKey, workbenchKey, mark);
     }
 
     public string ProgressLine(GearBatchResult result)
     {
         var head = $"完成 {result.Rows.Count} 件，{result.Elapsed.TotalSeconds:0.0} 秒";
+        if (SaveError != null)
+            return head + " · 快照未保存";
         if (!Diff.HasBaseline)
             return head + " · 已记下快照";
         return $"{head} · 新增 {Diff.Added.Count} · 变动 {Diff.Changed.Count} · 消失 {Diff.Removed.Count}";
@@ -318,7 +316,9 @@ public sealed class GearWorkbenchSession
         if (!Diff.HasBaseline)
         {
             builder.AppendLine();
-            builder.AppendLine("这是该来源的第一份快照。下次用同一来源重新导入后，会标出新增、强化或词条变化，以及已经消失的装备。");
+            builder.AppendLine(SaveError == null
+                ? "这是该来源的第一份快照。下次用同一来源重新导入后，会标出新增、强化或词条变化，以及已经消失的装备。"
+                : "快照未保存：" + SaveError);
             return builder.ToString().TrimEnd();
         }
 
@@ -377,11 +377,34 @@ public static class GearWorkbenchStore
     public static string DefaultPath => Path.Combine(AppPaths.UserRoot, "gear-workbench.json");
 
     public static GearWorkbenchSession Accept(GearBatchResult result, string path)
+        => Accept(result, path, CancellationToken.None);
+
+    internal static GearWorkbenchSession Accept(GearBatchResult result, string path, CancellationToken cancellationToken)
+        => WithWriteLock(path, () => AcceptCore(result, path, cancellationToken));
+
+    private static GearWorkbenchSession AcceptCore(GearBatchResult result, string path, CancellationToken cancellationToken)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         var file = Load(path);
-        var sourceKey = ResolveSourceKey(result.Import, file);
+        var heroIds = result.Import.Heroes.Select(hero => hero.Id)
+            .Where(id => !string.IsNullOrWhiteSpace(id)).ToHashSet(StringComparer.Ordinal);
+        var rosterKey = heroIds.Count == 0 ? null : "heroes-" + ShortHash(string.Join("\n", heroIds.Order(StringComparer.Ordinal)));
+        var sourceKey = ResolveSourceKey(result.Import, file, heroIds, rosterKey);
+        if (sourceKey == null)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            const string message = "本次导入与多个历史来源匹配，未继承处理标记";
+            return new GearWorkbenchSession(path, string.Empty, message, new GearDiffResult())
+            {
+                SaveError = message,
+            };
+        }
+
         var existed = file.Sources.TryGetValue(sourceKey, out var source);
         source ??= new GearWorkbenchSource();
+        source.HeroIds.UnionWith(heroIds);
+        if (rosterKey != null)
+            source.HeroRosterKeys.Add(rosterKey);
         file.Sources[sourceKey] = source;
         AssignKeys(result.Rows);
         var diff = Compare(source.Latest, result.Rows);
@@ -393,19 +416,20 @@ public static class GearWorkbenchStore
                 row.Mark = mark;
         }
 
-        var note = DescribeSource(sourceKey, existed && diff.HasBaseline);
+        var note = DescribeSource(rosterKey != null, existed && diff.HasBaseline);
         source.Latest = new GearSnapshot
         {
             SavedAt = DateTime.Now,
             SourceLabel = result.Import.SourceLabel,
             Items = result.Rows.Select(ToItem).ToList(),
         };
-        var session = new GearWorkbenchSession(path, file, sourceKey, note, diff);
+        var session = new GearWorkbenchSession(path, sourceKey, note, diff);
+        cancellationToken.ThrowIfCancellationRequested();
         try
         {
             Save(path, file);
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             session.SaveError = ex.Message;
         }
@@ -415,35 +439,31 @@ public static class GearWorkbenchStore
 
     public static GearWorkbenchFile Load(string path)
     {
-        if (!File.Exists(path))
-            return new GearWorkbenchFile();
-        try
+        var file = ReadJson<GearWorkbenchFile>(path, "装备快照");
+        var marks = LoadMarks(path);
+        if (file == null)
         {
-            var file = JsonSerializer.Deserialize<GearWorkbenchFile>(File.ReadAllText(path), JsonOptions)
-                       ?? new GearWorkbenchFile();
-            file.Sources ??= new Dictionary<string, GearWorkbenchSource>(StringComparer.Ordinal);
-            foreach (var source in file.Sources.Values)
-            {
-                source.Marks ??= new Dictionary<string, string>(StringComparer.Ordinal);
-                if (source.Latest?.Items == null && source.Latest != null)
-                    source.Latest.Items = new List<GearSnapshotItem>();
-            }
-
-            return file;
-        }
-        catch
-        {
-            try
-            {
-                AppPaths.PreserveBrokenFile(path);
-            }
-            catch
-            {
-                // 损坏快照无法改名时仍允许本次分析继续。
-            }
-
+            if (marks.Count != 0)
+                throw new InvalidDataException("装备快照缺失，现有处理标记无法关联");
             return new GearWorkbenchFile();
         }
+        file.Sources ??= new Dictionary<string, GearWorkbenchSource>(StringComparer.Ordinal);
+        foreach (var source in file.Sources.Values)
+        {
+            if (source == null)
+                throw new InvalidDataException("装备快照中存在空来源");
+            source.HeroIds ??= new HashSet<string>(StringComparer.Ordinal);
+            source.HeroRosterKeys ??= new HashSet<string>(StringComparer.Ordinal);
+            source.Marks ??= new Dictionary<string, string>(StringComparer.Ordinal);
+            if (source.Latest?.Items == null && source.Latest != null)
+                source.Latest.Items = new List<GearSnapshotItem>();
+        }
+        foreach (var pair in marks)
+        {
+            if (file.Sources.TryGetValue(pair.Key, out var source))
+                source.Marks = pair.Value;
+        }
+        return file;
     }
 
     public static void Save(string path, GearWorkbenchFile file)
@@ -453,6 +473,74 @@ public static class GearWorkbenchStore
         AppPaths.WriteTextAtomic(path, json);
     }
 
+    private static T? ReadJson<T>(string path, string description) where T : class
+    {
+        string json;
+        try { json = File.ReadAllText(path); }
+        catch (FileNotFoundException) { return null; }
+        catch (DirectoryNotFoundException) { return null; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            throw new IOException($"暂时无法读取{description}：{ex.Message}", ex);
+        }
+        try
+        {
+            return JsonSerializer.Deserialize<T>(json, JsonOptions) ?? throw new JsonException("文件内容为空");
+        }
+        catch (JsonException ex)
+        {
+            throw new InvalidDataException($"{description}内容损坏：{ex.Message}", ex);
+        }
+    }
+
+    private static Dictionary<string, Dictionary<string, string>> LoadMarks(string path)
+    {
+        var marks = ReadJson<Dictionary<string, Dictionary<string, string>>>(path + ".marks.json", "装备标记")
+            ?? new(StringComparer.Ordinal);
+        if (marks.Values.Any(source => source == null))
+            throw new InvalidDataException("装备标记中存在空来源");
+        return marks;
+    }
+
+    internal static void SetMark(string path, string sourceKey, string key, GearWorkbenchMark mark)
+        => WithWriteLock(path, () =>
+        {
+            var marks = LoadMarks(path);
+            if (!marks.TryGetValue(sourceKey, out var source))
+            {
+                var file = Load(path);
+                if (!file.Sources.TryGetValue(sourceKey, out var existing))
+                    throw new InvalidOperationException("装备来源已不存在，请重新导入");
+                source = new Dictionary<string, string>(existing.Marks, StringComparer.Ordinal);
+                marks[sourceKey] = source;
+            }
+            if (mark == GearWorkbenchMark.None)
+                source.Remove(key);
+            else
+                source[key] = mark.ToString();
+            AppPaths.WriteTextAtomic(path + ".marks.json", JsonSerializer.Serialize(marks, JsonOptions));
+            return true;
+        });
+
+    private static T WithWriteLock<T>(string path, Func<T> action)
+    {
+        var identity = Convert.ToHexString(SHA256.HashData(
+            Encoding.UTF8.GetBytes(Path.GetFullPath(path).ToUpperInvariant())));
+        using var mutex = new Mutex(false, "Local\\TiezhuWorkbench-" + identity);
+        var acquired = false;
+        try
+        {
+            try { acquired = mutex.WaitOne(TimeSpan.FromSeconds(5)); }
+            catch (AbandonedMutexException) { acquired = true; }
+            if (!acquired) throw new TimeoutException("装备快照正在保存，请稍后重试");
+            return action();
+        }
+        finally
+        {
+            if (acquired) mutex.ReleaseMutex();
+        }
+    }
+
     public static string ContentSignature(EquipmentInfo info)
     {
         var subs = string.Join(";", info.SubStats.Select(sub =>
@@ -460,53 +548,42 @@ public static class GearWorkbenchStore
         return $"{info.Level}|{info.EnhanceLevel}|{info.SetName}|{info.MainStatName}|{info.MainStatValue}|{subs}";
     }
 
-    private static string DescribeSource(string sourceKey, bool matchedPrevious)
+    private static string DescribeSource(bool hasHeroRoster, bool matchedPrevious)
     {
-        if (sourceKey.StartsWith("heroes-", StringComparison.Ordinal))
-            return "已按英雄名单识别同一账号。处理标记只沿用到这个账号再次导入的同一件装备，不会套到其他账号。";
+        if (hasHeroRoster)
+            return "已按英雄实例与装备 ID 识别来源。处理标记沿用到该来源再次导入的同一件装备。";
         return matchedPrevious
             ? "本次导入没有英雄名单。装备 ID 与上一份匿名快照大部分重合，已视为同一来源。"
             : "本次导入没有英雄名单，已单独保存快照。对不上的装备 ID 不会沿用其他来源的处理标记。扫描导出时带上英雄列表，下次可以稳定认出同一个账号。";
     }
 
-    private static string ResolveSourceKey(GearImportResult import, GearWorkbenchFile file)
+    private static string? ResolveSourceKey(GearImportResult import, GearWorkbenchFile file,
+        HashSet<string> heroIds, string? rosterKey)
     {
-        if (import.Heroes.Count > 0)
-        {
-            var material = string.Join("\n", import.Heroes
-                .Select(hero => hero.Id)
-                .Where(id => !string.IsNullOrWhiteSpace(id))
-                .Distinct(StringComparer.Ordinal)
-                .OrderBy(id => id, StringComparer.Ordinal));
-            if (material.Length > 0)
-                return "heroes-" + ShortHash(material);
-        }
-
         var current = GearIds(import.Items.Select(item => item.IngameId));
-        string? bestKey = null;
-        var bestRatio = 0d;
-        var bestTime = DateTime.MinValue;
-        foreach (var pair in file.Sources)
+        var identified = new List<string>();
+        var inventoryOnly = new List<string>();
+        foreach (var (key, source) in file.Sources)
         {
-            if (!pair.Key.StartsWith("anon-", StringComparison.Ordinal) || pair.Value.Latest == null)
-                continue;
-            var previous = GearIds(pair.Value.Latest.Items.Select(item => item.IngameId));
-            if (previous.Count < 8 || current.Count < 8)
-                continue;
+            var exactRoster = rosterKey != null && (key == rosterKey || source.HeroRosterKeys.Contains(rosterKey)
+                || heroIds.SetEquals(source.HeroIds));
+            var previous = GearIds(source.Latest?.Items.Select(item => item.IngameId) ?? []);
             var shared = current.Count(previous.Contains);
-            var ratio = shared / (double)Math.Min(current.Count, previous.Count);
-            if (shared < 8 || ratio < 0.6)
-                continue;
-            var savedAt = pair.Value.Latest.SavedAt;
-            if (ratio > bestRatio + 0.0001 || (Math.Abs(ratio - bestRatio) <= 0.0001 && savedAt > bestTime))
-            {
-                bestKey = pair.Key;
-                bestRatio = ratio;
-                bestTime = savedAt;
-            }
+            if (exactRoster || (shared > 0 && heroIds.Overlaps(source.HeroIds)))
+                identified.Add(key);
+            else if ((rosterKey == null || source.HeroIds.Count == 0)
+                     && shared >= 8 && shared / (double)Math.Min(current.Count, previous.Count) >= 0.6)
+                inventoryOnly.Add(key);
         }
 
-        return bestKey ?? "anon-" + Guid.NewGuid().ToString("N");
+        // 有英雄依据时，旧快照中仅有装备交集的记录只用于兼容回退。
+        var candidates = identified.Count > 0 ? identified : inventoryOnly;
+        return candidates.Count switch
+        {
+            0 => rosterKey ?? "anon-" + Guid.NewGuid().ToString("N"),
+            1 => candidates[0],
+            _ => null,
+        };
     }
 
     private static HashSet<string> GearIds(IEnumerable<string> ids)

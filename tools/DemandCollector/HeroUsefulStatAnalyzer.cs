@@ -61,7 +61,7 @@ public static class HeroUsefulStatAnalyzer
 
     /// <summary>
     /// 用主流套装补足直方图可能漏掉的有效属性。
-    /// 速度套进入使用率 ≥10% 的主流组合，说明玩家明确需要速度，应将速度视为有效属性。
+    /// 速度套进入采集保留的组合时，说明玩家明确需要速度，应将速度视为有效属性。
     /// </summary>
     public static void ApplySetImplications(List<string> usefulStats, IEnumerable<HeroSetCombo> setCombos)
     {

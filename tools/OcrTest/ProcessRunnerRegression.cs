@@ -3,13 +3,25 @@ using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json;
 using TiezhuToolbox;
+using TiezhuToolbox.Modules.Automation;
 
 namespace OcrTest;
 
 internal static class ProcessRunnerRegression
 {
+    private const string ScreenshotFixtureVariable = "TIEZHU_ADB_SCREENSHOT_CANCEL_FIXTURE";
+    private const string ScreenshotTestSerial = "offline-cancel-test";
+
     public static bool TryRunHelper(string[] arguments)
     {
+        if (arguments is ["-s", ScreenshotTestSerial, "exec-out", "screencap", "-p"]
+            && Environment.GetEnvironmentVariable(ScreenshotFixtureVariable) is { Length: > 0 } screenshotFixture)
+        {
+            WriteIdentity(screenshotFixture);
+            Thread.Sleep(30_000);
+            return true;
+        }
+
         if (arguments.Length < 2 || arguments[0] != "--process-helper")
             return false;
 
@@ -21,6 +33,8 @@ internal static class ProcessRunnerRegression
                 Console.Error.Write("stderr-中文");
                 break;
             case "fail":
+                // 与 arguments 样例一致，管道输出不依赖本机控制台代码页。
+                Console.OutputEncoding = new UTF8Encoding(false);
                 Console.Error.Write("测试退出失败");
                 Environment.ExitCode = 7;
                 break;
@@ -86,6 +100,7 @@ internal static class ProcessRunnerRegression
         Directory.CreateDirectory(fixtureRoot);
         try
         {
+            VerifyAdbScreenshotCancellationAndDeadline(fixtureRoot);
             var cancelledPid = Path.Combine(fixtureRoot, "cancelled.pid");
             using (var cancellation = new CancellationTokenSource())
             {
@@ -192,6 +207,69 @@ internal static class ProcessRunnerRegression
             foreach (var fixturePath in Directory.EnumerateFiles(fixtureRoot))
                 File.Delete(fixturePath);
             Directory.Delete(fixtureRoot);
+        }
+    }
+
+    private static void VerifyAdbScreenshotCancellationAndDeadline(string fixtureRoot)
+    {
+        var helper = Path.Combine(AppContext.BaseDirectory, "OcrTest.exe");
+        if (!File.Exists(helper))
+            throw new FileNotFoundException("ADB 截图取消回归需要 OcrTest.exe", helper);
+        var identityPath = Path.Combine(fixtureRoot, "screenshot-cancelled.pid");
+        var cachedPath = typeof(AdbHelper).GetField("_cachedAdbPath",
+            System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!;
+        var previousPath = cachedPath.GetValue(null);
+        var previousFixture = Environment.GetEnvironmentVariable(ScreenshotFixtureVariable);
+        using var cancellation = new CancellationTokenSource();
+        using var deadlineTestCancellation = new CancellationTokenSource();
+        Task? running = null;
+        try
+        {
+            Environment.SetEnvironmentVariable(ScreenshotFixtureVariable, identityPath);
+            cachedPath.SetValue(null, helper);
+            var runtime = new AdbAutomationRuntime(ScreenshotTestSerial);
+            running = runtime.CaptureAsync(TimeSpan.FromSeconds(20), cancellation.Token);
+            if (!WaitUntil(() => File.Exists(identityPath), 5_000))
+                throw new InvalidOperationException("截图取消测试的模拟 ADB 未启动");
+            using var process = FindProcess(identityPath)
+                ?? throw new InvalidOperationException("无法确认正在等待截图的模拟 ADB 进程");
+            var timer = Stopwatch.StartNew();
+            cancellation.Cancel();
+            try
+            {
+                running.WaitAsync(TimeSpan.FromSeconds(5)).GetAwaiter().GetResult();
+                throw new InvalidOperationException("截图取消未传给 ADB 进程");
+            }
+            catch (OperationCanceledException ex) when (ex.CancellationToken == cancellation.Token) { }
+
+            if (!process.WaitForExit(100))
+                throw new InvalidOperationException("截图取消后模拟 ADB 进程仍存活");
+            Console.WriteLine($"ADB 截图取消回归通过：模拟进程已退出，取消后耗时 {timer.ElapsedMilliseconds}ms");
+
+            var timeoutIdentity = Path.Combine(fixtureRoot, "screenshot-timeout.pid");
+            Environment.SetEnvironmentVariable(ScreenshotFixtureVariable, timeoutIdentity);
+            timer.Restart();
+            running = runtime.CaptureAsync(TimeSpan.FromSeconds(1), deadlineTestCancellation.Token);
+            try
+            {
+                running.WaitAsync(TimeSpan.FromSeconds(5)).GetAwaiter().GetResult();
+                throw new InvalidOperationException("ADB 截图未按剩余预算超时");
+            }
+            catch (TimeoutException ex) when (ex.Message.Contains("上限 1000ms", StringComparison.Ordinal)) { }
+
+            using var timedOutProcess = FindProcess(timeoutIdentity);
+            if (timedOutProcess != null && !timedOutProcess.WaitForExit(100))
+                throw new InvalidOperationException("截图超时后模拟 ADB 进程仍存活");
+            Console.WriteLine($"ADB 截图预算回归通过：传入 1000ms，实际耗时 {timer.ElapsedMilliseconds}ms");
+        }
+        finally
+        {
+            cancellation.Cancel();
+            deadlineTestCancellation.Cancel();
+            if (running != null)
+                Observe(running);
+            cachedPath.SetValue(null, previousPath);
+            Environment.SetEnvironmentVariable(ScreenshotFixtureVariable, previousFixture);
         }
     }
 

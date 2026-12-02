@@ -1,10 +1,16 @@
 using System.Text.Json;
 using DemandCollector.Legacy;
 
-// 第七史诗官方英雄数据采集工具：官方英雄元数据 + 当前赛季前排分段统计。
+// 第七史诗官方英雄数据采集工具：官方英雄元数据 + 当前赛季分段统计。
+// 分段从传说到青铜，每位英雄用最高一份有配装的分段。配装率默认保留 5% 及以上，
+// 该分段全都更低时只留最高的一套。
 // 用法：dotnet run [--out <输出目录>]
 //       dotnet run -- --sync [--profiles <demand-profiles.json>] [--previous <旧heroes.json>]
 //                    [--archive <快照目录>] [--dry-run]
+//       dotnet run -- --self-test
+
+if (args.Contains("--self-test"))
+    return DemandCollector.Legacy.HeroDataUpdateService.RunSelfTest();
 
 if (args.Contains("--sync"))
     return await DemandCollector.DemandSyncCommand.RunAsync(args);

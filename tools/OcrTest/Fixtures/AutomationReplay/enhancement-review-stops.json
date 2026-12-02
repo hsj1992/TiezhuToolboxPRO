@@ -1,0 +1,10 @@
+{
+  "events": [
+    { "kind": "capture", "image": "../OcrConversion/enhance-locked.png" },
+    { "kind": "capture", "image": "../OcrConversion/enhance-locked.png" },
+    { "kind": "tap", "x": 204, "y": 663 },
+    { "kind": "capture", "image": "enhance-unlocked-needs-review.png" },
+    { "kind": "capture", "image": "enhance-unlocked-needs-review.png" }
+  ],
+  "expectedError": "装备识别需复核"
+}

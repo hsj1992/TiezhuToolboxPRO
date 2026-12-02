@@ -6,7 +6,8 @@ using TiezhuToolbox.Modules.Recommend;
 namespace DemandCollector;
 
 /// <summary>
-/// 一键拉取当前赛季官方高分段数据，并相对上次快照增量合并进 demand-profiles.json。
+/// 一键拉取当前赛季官方分段数据，并相对上次快照增量合并进 demand-profiles.json。
+/// 分段从传说往下取每位英雄第一份有配装的数据。
 /// 第一次运行只保存基线。之后出现的新英雄才会写入。传入 --previous 可立刻按指定旧快照合并。
 /// </summary>
 public static class DemandSyncCommand

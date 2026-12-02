@@ -22,10 +22,15 @@ public sealed record EvaluationOptions(
     long CustomProfileVersion,
     ProgressionPreset ProgressionPreset)
 {
+    /// <summary>与版本号一起捕获的手动需求快照；同一评估全程只读此版本。</summary>
+    public CustomDemandProfileSnapshot CustomProfiles { get; init; } = CustomDemandProfileStore.Instance.CaptureSnapshot();
+
     public static EvaluationOptions CreateDefault() => FromSettings(TiezhuToolbox.AppSettings.CreateDefault());
 
     public static EvaluationOptions FromSettings(TiezhuToolbox.AppSettings settings)
-        => new(
+    {
+        var profiles = CustomDemandProfileStore.Instance.CaptureSnapshot();
+        return new(
             (double)settings.LeftThreshold,
             (double)settings.RightThreshold,
             (double)settings.Level88Threshold,
@@ -39,8 +44,9 @@ public sealed record EvaluationOptions(
             settings.ConversionPreferProfileScore,
             settings.DisabledDemandProfiles.ToFrozenSet(StringComparer.Ordinal),
             DemandDatabase.Instance.UpdatedAt,
-            CustomDemandProfileStore.Instance.DataVersion,
-            settings.ProgressionPreset);
+            profiles.Version,
+            settings.ProgressionPreset) { CustomProfiles = profiles };
+    }
 
     public string Summary
     {
@@ -145,7 +151,7 @@ public static class EquipmentEvaluationService
             options.DisabledDemandProfiles,
             options.ConversionStonePercent,
             options.CriticalNecklaceMainStatRule,
-            ProgressionPolicy.For(options.ProgressionPreset).OffStatPenaltyScale);
+            ProgressionPolicy.For(options.ProgressionPreset).OffStatPenaltyScale, options.CustomProfiles);
 
     public static EnhanceAdviceResult AnalyzeAdvice(
         EquipmentInfo info,
@@ -165,7 +171,7 @@ public static class EquipmentEvaluationService
             options.ConversionPreferProfileScore,
             precomputedConversion,
             options.ConversionStonePercent,
-            ProgressionPolicy.For(options.ProgressionPreset));
+            ProgressionPolicy.For(options.ProgressionPreset), options.CustomProfiles);
 
     /// <summary>
     /// 批量阶段只做轻量子类评分；选中单件后再调用 <see cref="LoadHeroRecommendations"/>。
@@ -175,10 +181,11 @@ public static class EquipmentEvaluationService
         EquipmentInfo info,
         EvaluationOptions options,
         bool reliable = true,
-        string? reliabilityNote = null)
+        string? reliabilityNote = null,
+        ConversionSimulation? precomputedConversion = null)
     {
         var actualScore = EquipmentScoreCalculator.Calculate(info.SubStats);
-        var conversion = SimulateConversion(info, options);
+        var conversion = precomputedConversion ?? SimulateConversion(info, options);
         var advice = AnalyzeAdvice(info, options, conversion);
         var unconverted = ConversionStoneSimulator.WithoutConversionForEvaluation(info);
         var selected = conversion.Applied && !advice.UsesUnconvertedRoute
@@ -186,7 +193,7 @@ public static class EquipmentEvaluationService
             : unconverted;
         var profiles = SetProfileMatcher.ScoreProfiles(
             selected, 5, options.DisabledDemandProfiles, options.CriticalNecklaceMainStatRule,
-            ProgressionPolicy.For(options.ProgressionPreset).OffStatPenaltyScale);
+            ProgressionPolicy.For(options.ProgressionPreset).OffStatPenaltyScale, options.CustomProfiles);
         var bailiApplicable = info.EnhanceLevel == 15 && info.SubStats.Count == 4
                               && info.Level is 85 or 88 or 90;
         return new EquipmentEvaluationResult
@@ -229,14 +236,14 @@ public static class EquipmentEvaluationService
         EvaluationOptions options)
         => SetProfileMatcher.Match(
             evaluated, 5, options.DisabledDemandProfiles, options.CriticalNecklaceMainStatRule,
-            ProgressionPolicy.For(options.ProgressionPreset).OffStatPenaltyScale);
+            ProgressionPolicy.For(options.ProgressionPreset).OffStatPenaltyScale, options.CustomProfiles);
 
     /// <summary>悬浮窗只要前两位契合英雄，只为前两个子类生成英雄列表。</summary>
     public static IReadOnlyList<OverlayHeroLine> TopFittingHeroes(EquipmentInfo evaluated, EvaluationOptions options)
     {
         var matches = SetProfileMatcher.Match(
             evaluated, 2, options.DisabledDemandProfiles, options.CriticalNecklaceMainStatRule,
-            ProgressionPolicy.For(options.ProgressionPreset).OffStatPenaltyScale);
+            ProgressionPolicy.For(options.ProgressionPreset).OffStatPenaltyScale, options.CustomProfiles);
         return matches
             .SelectMany(match => match.Heroes
                 .Where(hero => hero.Score > 0 && !string.IsNullOrWhiteSpace(hero.Name))
@@ -274,8 +281,8 @@ public static class EquipmentEvaluationService
     {
         if (!reliable || advice.Advice == EnhanceAdvice.None)
             return GearAdviceCategory.Review;
-        if (advice.Text.Contains("需转换达标后保留", StringComparison.Ordinal)
-            || advice.Text.Contains("需重铸并转换后达标", StringComparison.Ordinal))
+        if (advice.Conversion == ConversionRequirement.Required
+            && advice.Advice is EnhanceAdvice.Keep or EnhanceAdvice.Reforge)
             return GearAdviceCategory.ConvertToKeep;
         return advice.Advice switch
         {

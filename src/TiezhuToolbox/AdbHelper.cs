@@ -18,6 +18,7 @@ public readonly record struct AdbDeviceInfo(string Serial, string State, string 
 /// </summary>
 public static class AdbHelper
 {
+    internal const int ScreenshotTimeoutMs = 20_000;
     private static string? _cachedAdbPath;
 
     /// <summary>
@@ -134,13 +135,23 @@ public static class AdbHelper
     /// 内存直通路径应使用本入口，一次解码后复用；ScreenshotPng 仅作旧接口适配层保留。
     /// </summary>
     public static byte[] CapturePngBytes(string serial)
+        => CapturePngBytesAsync(serial, ScreenshotTimeoutMs, CancellationToken.None).GetAwaiter().GetResult();
+
+    internal static async Task<byte[]> CapturePngBytesAsync(
+        string serial, int timeoutMs, CancellationToken cancellationToken)
     {
         EnsureValidSerial(serial);
         var adb = FindAdbPath() ?? throw new FileNotFoundException("未找到 adb.exe");
-        var pngBytes = RunAdbBinary(adb, ["-s", serial, "exec-out", "screencap", "-p"], timeoutMs: 20_000);
+        var (pngBytes, stderrBytes) = await ProcessRunner.CaptureAsync(
+            adb, ["-s", serial, "exec-out", "screencap", "-p"], timeoutMs, cancellationToken).ConfigureAwait(false);
 
         if (pngBytes.Length == 0)
+        {
+            var stderr = Encoding.UTF8.GetString(stderrBytes);
+            if (!string.IsNullOrWhiteSpace(stderr))
+                throw new InvalidOperationException($"adb 执行失败：{stderr.Trim()}");
             throw new InvalidOperationException("adb 未返回任何截图数据，请确认设备连接正常。");
+        }
 
         // PNG 魔数：89 50 4E 47
         if (pngBytes.Length < 4 || pngBytes[0] != 0x89 || pngBytes[1] != 0x50 || pngBytes[2] != 0x4E || pngBytes[3] != 0x47)
@@ -252,21 +263,5 @@ public static class AdbHelper
         var stdout = Encoding.UTF8.GetString(stdoutBytes);
         var stderr = Encoding.UTF8.GetString(stderrBytes);
         return string.IsNullOrEmpty(stdout) ? stderr : stdout;
-    }
-
-    /// <summary>
-    /// 运行 adb 并以二进制形式返回 stdout（用于截图等二进制输出）。
-    /// </summary>
-    private static byte[] RunAdbBinary(string adb, string[] arguments, int timeoutMs)
-    {
-        var (stdoutBytes, stderrBytes) = ProcessRunner.Capture(adb, arguments, timeoutMs);
-        if (stdoutBytes.Length == 0)
-        {
-            var stderr = Encoding.UTF8.GetString(stderrBytes);
-            if (!string.IsNullOrWhiteSpace(stderr))
-                throw new InvalidOperationException($"adb 执行失败：{stderr.Trim()}");
-        }
-
-        return stdoutBytes;
     }
 }

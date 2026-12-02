@@ -22,6 +22,8 @@ public sealed class HeroLoadout
     public string BorrowNote { get; set; } = string.Empty;
     public DateTime SavedAt { get; set; }
     public string PanelText { get; set; } = string.Empty;
+    public HeroPanelTargets? Targets { get; set; }
+    public bool? TargetsMet { get; set; }
     public List<HeroLoadoutPiece> Pieces { get; set; } = new();
 }
 
@@ -59,6 +61,8 @@ public static class HeroLoadoutStore
         {
             builder.AppendLine();
             builder.AppendLine($"{plan.SavedAt:yyyy-MM-dd HH:mm}  {plan.HeroName}  {plan.Combo}  {plan.BorrowNote}");
+            if (plan.Targets is { HasAny: true } targets)
+                builder.AppendLine($"目标：{targets.Summary}（保存时{(plan.TargetsMet == true ? "达标" : plan.TargetsMet == false ? "未达标" : "状态未知")}）");
             foreach (var piece in plan.Pieces)
             {
                 var worn = string.IsNullOrWhiteSpace(piece.EquippedHero) ? "闲置" : "占用 " + piece.EquippedHero;

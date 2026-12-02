@@ -2,7 +2,7 @@
 
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
-    <TargetFramework>net9.0-windows</TargetFramework>
+    <TargetFramework>net10.0-windows</TargetFramework>
     <Nullable>enable</Nullable>
     <UseWindowsForms>true</UseWindowsForms>
     <ImplicitUsings>enable</ImplicitUsings>
@@ -10,7 +10,7 @@
     <RootNamespace>TiezhuToolbox</RootNamespace>
     <AssemblyTitle>铁柱工具箱PRO</AssemblyTitle>
     <Product>铁柱工具箱PRO</Product>
-    <Version>1.0.8</Version>
+    <Version>1.1.0</Version>
     <ApplicationIcon>Assets\AppIcon.ico</ApplicationIcon>
     <!-- 自包含、运行标识与单文件属性只属于发布：统一放在 Properties/PublishProfiles/win-x64.pubxml，
          普通 dotnet build 不再携带，避免引用本项目的可执行测试工程触发 NETSDK1151。 -->
@@ -27,9 +27,9 @@
     <EmbeddedResource Include="Assets\Scoring\baili-v5-0809.json" LogicalName="TiezhuToolbox.BailiV5" />
 
     <PackageReference Include="AntdUI" Version="2.4.3" />
-    <PackageReference Include="Microsoft.ML.OnnxRuntime" Version="1.27.1" />
+    <PackageReference Include="Microsoft.ML.OnnxRuntime" Version="1.27.1" GeneratePathProperty="true" />
     <PackageReference Include="OpenCvSharp4" Version="4.13.0.20260627" />
-    <PackageReference Include="OpenCvSharp4.runtime.win" Version="4.13.0.20260627" />
+    <PackageReference Include="OpenCvSharp4.runtime.win.slim" Version="4.13.0.20260627" />
   </ItemGroup>
 
   <ItemGroup>
@@ -45,9 +45,13 @@
     <None Update="Assets\**\*.json">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </None>
-    <None Update="Assets\**\*.mp3">
+    <None Update="Assets\**\*.wav">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </None>
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="..\..\LICENSE" Link="LICENSE" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
   </ItemGroup>
 
   <ItemGroup>

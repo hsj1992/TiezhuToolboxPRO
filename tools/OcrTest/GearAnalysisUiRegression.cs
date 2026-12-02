@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Reflection;
 using System.Text.Json.Nodes;
+using TiezhuToolbox;
 using TiezhuToolbox.Modules.GearScan;
 using TiezhuToolbox.Modules.Recommend;
 
@@ -68,6 +69,18 @@ internal static class GearAnalysisUiRegression
         Console.WriteLine("  分析页：样例导入完成，开始分类筛选");
         var result = Field<GearBatchResult>(form, "_gearAnalysisResult");
         Check(grid.VirtualMode && grid.RowCount == 24, "虚拟表格丢失导入行");
+        var horizontal = grid.Controls.Find("gearGridHorizontalScroll", false).OfType<E7ScrollBar>().Single();
+        var vertical = grid.Controls.Find("gearGridVerticalScroll", false).OfType<E7ScrollBar>().Single();
+        Application.DoEvents();
+        Check(horizontal.Visible && vertical.Visible, "完整表格未同步显示横纵滚动条");
+        DragToEnd(horizontal, Orientation.Horizontal);
+        Check(grid.HorizontalScrollingOffset > 0 && grid.HorizontalScrollingOffset == horizontal.Position,
+            "横向拖动未同步表格");
+        DragToEnd(vertical, Orientation.Vertical);
+        Check(grid.FirstDisplayedScrollingRowIndex > 0 && grid.FirstDisplayedScrollingRowIndex == vertical.Position,
+            $"纵向拖动未同步表格：首行 {grid.FirstDisplayedScrollingRowIndex}，滑块 {vertical.Position}/{vertical.MaximumPosition}");
+        grid.HorizontalScrollingOffset = 0;
+        grid.FirstDisplayedScrollingRowIndex = 0;
         Check(Field<AntdUI.Button>(form, "_btnGearAnalysisCategoryAll").Text == "全部 24", "KPI 总数错误");
         var buttons = Field<Dictionary<GearAdviceCategory, AntdUI.Button>>(form, "_gearAnalysisCategoryButtons");
         foreach (var pair in buttons)
@@ -86,11 +99,16 @@ internal static class GearAnalysisUiRegression
         Check(toggle.Text?.Contains("(1)") == true, "收起后未提示生效中的高级筛选");
         lockFilter.SelectedValue = "全部";
         var search = Field<AntdUI.Input>(form, "_txtGearAnalysisSearch");
-        search.Text = "ui-001";
-        Application.DoEvents();
+        var searchTimer = Field<System.Windows.Forms.Timer>(form, "_gearAnalysisSearchTimer");
+        void Search(string value)
+        {
+            search.Text = value;
+            Wait(() => !searchTimer.Enabled, "装备 ID 筛选");
+        }
+        Search("ui-001");
         Check(grid.RowCount == 1, "装备 ID 搜索失败");
         var detail = Field<Control>(form, "_gearAnalysisDetail");
-        var detailContent = detail.Controls.OfType<TableLayoutPanel>().Single();
+        var detailContent = (TableLayoutPanel)detail.Controls.Find("gearDetailContent", true).Single();
         var titleRow = detailContent.GetPositionFromControl(detail.Controls.Find("gearDetailTitle", true).Single()).Row;
         var setRow = detailContent.GetPositionFromControl(detail.Controls.Find("gearDetailSet", true).Single()).Row;
         var identityRow = detailContent.GetPositionFromControl(detail.Controls.Find("gearDetailIdentity", true).Single()).Row;
@@ -110,22 +128,20 @@ internal static class GearAnalysisUiRegression
         var heroFlow = detail.Controls.Find("gearDetailHeroes", true).Single();
         if (heroFlow.Controls.OfType<Panel>().FirstOrDefault() is { } heroRow)
         {
-            ((ScrollableControl)detail).ScrollControlIntoView(heroRow);
+            var detailViewport = (ScrollableControl)detailContent.Parent!;
+            detailViewport.ScrollControlIntoView(heroRow);
             Application.DoEvents();
             capture("gear-analysis-heroes");
-            ((ScrollableControl)detail).AutoScrollPosition = System.Drawing.Point.Empty;
+            detailViewport.AutoScrollPosition = Point.Empty;
         }
-        search.Text = "ui-006";
-        Application.DoEvents();
+        Search("ui-006");
         Check(stats.Text.Contains("已转换"), "详情丢失转换标记");
-        search.Text = "ui-000";
-        Application.DoEvents();
+        Search("ui-000");
         Check(detail.Controls.Find("gearDetailAdvice", true).Single().Text.StartsWith("待核查"), "异常条目仍给出可靠处置结论");
-        search.Text = "no-such-id";
-        Application.DoEvents();
+        Search("no-such-id");
         Check(grid.RowCount == 0 && !score.Visible, "空结果仍展示上一件装备");
-        search.Text = "";
-        Application.DoEvents();
+        Check(!horizontal.Visible && !vertical.Visible, "空结果仍显示表格滚动条");
+        Search("");
         capture("gear-analysis-loaded");
         var originalSize = form.Size;
         form.Size = form.MinimumSize;
@@ -136,6 +152,19 @@ internal static class GearAnalysisUiRegression
         Console.WriteLine("装备分析界面回归通过：KPI、折叠筛选、未知锁定、ID搜索、真实属性/转换标记、英雄加载与空结果清理");
         }
         finally { SynchronizationContext.SetSynchronizationContext(previousContext); }
+    }
+
+    internal static void DragToEnd(E7ScrollBar bar, Orientation orientation)
+    {
+        var horizontal = orientation == Orientation.Horizontal;
+        var start = horizontal ? new Point(2, bar.Height / 2) : new Point(bar.Width / 2, 2);
+        var end = horizontal ? start with { X = bar.Width - 1 } : start with { Y = bar.Height - 1 };
+        void Send(string method, Point point) => typeof(Control).GetMethod(method, Private)!
+            .Invoke(bar, [new MouseEventArgs(MouseButtons.Left, 1, point.X, point.Y, 0)]);
+        Send("OnMouseDown", start);
+        Send("OnMouseMove", end);
+        Send("OnMouseUp", end);
+        Application.DoEvents();
     }
 
     private static void Wait(Func<bool> done, string operation)

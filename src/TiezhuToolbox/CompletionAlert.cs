@@ -1,5 +1,4 @@
 using System.Runtime.InteropServices;
-using System.Text;
 
 namespace TiezhuToolbox;
 
@@ -9,9 +8,11 @@ namespace TiezhuToolbox;
 /// </summary>
 public static class CompletionAlert
 {
-    public const string SoundFileName = "音效.mp3";
+    public const string SoundFileName = "音效.wav";
 
-    private const string SoundAlias = "TiezhuCompletionSound";
+    private const uint SoundAsync = 0x00000001;
+    private const uint SoundNoDefault = 0x00000002;
+    private const uint SoundFilename = 0x00020000;
     private const uint FlashStop = 0;
     private const uint FlashCaption = 0x00000001;
     private const uint FlashTray = 0x00000002;
@@ -23,6 +24,7 @@ public static class CompletionAlert
     private static readonly object Gate = new();
     private static IntPtr _attentionHwnd;
     private static ITaskbarList3? _taskbar;
+    private static bool _soundStarted;
 
     public static string? ResolveSoundPath()
     {
@@ -52,10 +54,9 @@ public static class CompletionAlert
 
         lock (Gate)
         {
-            CloseSoundUnlocked();
-            if (!OpenSoundUnlocked(path))
-                return false;
-            return SendMci($"play {SoundAlias}") == 0;
+            var started = PlaySound(path, IntPtr.Zero, SoundFilename | SoundAsync | SoundNoDefault);
+            _soundStarted |= started;
+            return started;
         }
     }
 
@@ -91,7 +92,11 @@ public static class CompletionAlert
                 _attentionHwnd = IntPtr.Zero;
             }
 
-            CloseSoundUnlocked();
+            if (_soundStarted)
+            {
+                PlaySound(null, IntPtr.Zero, 0);
+                _soundStarted = false;
+            }
             if (_taskbar != null)
             {
                 try
@@ -106,37 +111,6 @@ public static class CompletionAlert
                 _taskbar = null;
             }
         }
-    }
-
-    private static bool OpenSoundUnlocked(string path)
-    {
-        foreach (var candidate in new[] { path, TryGetShortPath(path) })
-        {
-            if (string.IsNullOrWhiteSpace(candidate))
-                continue;
-            var escaped = candidate.Replace("\"", "");
-            CloseSoundUnlocked();
-            if (SendMci($"open \"{escaped}\" type mpegvideo alias {SoundAlias}") == 0)
-                return true;
-            CloseSoundUnlocked();
-            if (SendMci($"open \"{escaped}\" alias {SoundAlias}") == 0)
-                return true;
-        }
-
-        return false;
-    }
-
-    private static string? TryGetShortPath(string path)
-    {
-        var buffer = new StringBuilder(260);
-        var length = GetShortPathName(path, buffer, buffer.Capacity);
-        return length > 0 ? buffer.ToString() : null;
-    }
-
-    private static void CloseSoundUnlocked()
-    {
-        SendMci($"stop {SoundAlias}");
-        SendMci($"close {SoundAlias}");
     }
 
     private static void RequestAttention(Form form)
@@ -222,15 +196,9 @@ public static class CompletionAlert
         }
     }
 
-    private static int SendMci(string command)
-        => NativeMciSendString(command, null, 0, IntPtr.Zero);
-
-    [DllImport("winmm.dll", CharSet = CharSet.Unicode, EntryPoint = "mciSendStringW")]
-    private static extern int NativeMciSendString(
-        string command, StringBuilder? returnValue, int returnLength, IntPtr hwndCallback);
-
-    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
-    private static extern int GetShortPathName(string longPath, StringBuilder shortPath, int bufferSize);
+    [DllImport("winmm.dll", CharSet = CharSet.Unicode, EntryPoint = "PlaySoundW", ExactSpelling = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool PlaySound(string? sound, IntPtr module, uint flags);
 
     [DllImport("user32.dll")]
     private static extern IntPtr GetForegroundWindow();

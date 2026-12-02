@@ -261,10 +261,9 @@ internal sealed class AdbToolbarRegression : IDisposable
             throw new InvalidOperationException("自动连接没有连接全部历史地址，或抢占了当前设备");
         AssertReady(form);
 
-        foreach (var fieldName in new[] { "_autoEnhanceCancellation", "_starForgeCancellation" })
+        using (var cancellation = new CancellationTokenSource())
         {
-            using var cancellation = new CancellationTokenSource();
-            var field = typeof(MainForm).GetField(fieldName, PrivateInstance)!;
+            var field = typeof(MainForm).GetField("_autoEnhanceCancellation", PrivateInstance)!;
             field.SetValue(form, cancellation);
             try
             {

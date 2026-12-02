@@ -16,6 +16,8 @@ internal static class GearWorkbenchRegression
         PresetsAndBuriedGems();
         SnapshotDiffAndMarksStayOnOneSource();
         AnonymousOverlapDoesNotBridgeDisjointAccounts();
+        ConcurrentSessionsAndChangingHeroesKeepMarks();
+        ReadFailuresAndConflictingSourcesPreserveHistory();
         HeroGearSearchPrefersMatchingSet();
         Console.WriteLine("  工作台：导出、快照、处理标记、闲置极品和单英雄配装通过");
     }
@@ -213,6 +215,90 @@ internal static class GearWorkbenchRegression
         }
     }
 
+    private static void ConcurrentSessionsAndChangingHeroesKeepMarks()
+    {
+        var directory = NewDirectory();
+        try
+        {
+            var path = Path.Combine(directory, "workbench.json");
+            var json = HeroGear(string.Join(",", Enumerable.Range(1, 10).Select(i => Piece("g" + i))), "account");
+            var first = GearWorkbenchStore.Accept(Analyze(json), path);
+            var second = GearWorkbenchStore.Accept(Analyze(json), path);
+            var before = File.ReadAllBytes(path);
+            Parallel.Invoke(() => first.SetMark("g1", GearWorkbenchMark.Locked),
+                () => second.SetMark("g2", GearWorkbenchMark.Processed));
+            Check(before.AsSpan().SequenceEqual(File.ReadAllBytes(path)), "单件标记改写了整份库存");
+            var file = GearWorkbenchStore.Load(path);
+            Check(file.Sources[first.SourceKey].Marks.Count == 2, "并发会话互相覆盖标记");
+            first.SetMark("g1", GearWorkbenchMark.None);
+            var changed = JsonNode.Parse(json)!;
+            changed["heroes"]!.AsArray().Add(new JsonObject { ["id"] = "new-hero" });
+            var batch = Analyze(changed.ToJsonString());
+            var session = GearWorkbenchStore.Accept(batch, path);
+            Check(session.SourceKey == first.SourceKey && session.Diff.HasBaseline, "新增英雄导致来源分裂");
+            Check(batch.Rows.Single(row => row.Item.IngameId == "g2").Mark == GearWorkbenchMark.Processed
+                && batch.Rows.Single(row => row.Item.IngameId == "g1").Mark == GearWorkbenchMark.None,
+                "标记更新或取消未持久化");
+            var foreign = Analyze(json.Replace("account", "foreign"));
+            Check(GearWorkbenchStore.Accept(foreign, path).SourceKey != first.SourceKey, "不同英雄实例的账号被合并");
+            var oldPath = Path.Combine(directory, "legacy.json");
+            var legacy = GearWorkbenchStore.Load(path);
+            foreach (var source in legacy.Sources.Values) source.HeroIds.Clear();
+            GearWorkbenchStore.Save(oldPath, legacy);
+            var restored = Analyze(json);
+            var oldSession = GearWorkbenchStore.Accept(restored, oldPath);
+            Check(oldSession.SourceKey == first.SourceKey
+                && restored.Rows.Single(row => row.Item.IngameId == "g2").Mark == GearWorkbenchMark.Processed,
+                "旧格式的来源或内嵌标记未迁移");
+        }
+        finally { Directory.Delete(directory, recursive: true); }
+    }
+
+    private static void ReadFailuresAndConflictingSourcesPreserveHistory()
+    {
+        var directory = NewDirectory();
+        try
+        {
+            var path = Path.Combine(directory, "workbench.json");
+            var first = HeroGear(Piece("gear-a"), "account-a").Replace(
+                "\"heroes\":[", "\"heroes\":[{\"id\":\"shared\"},", StringComparison.Ordinal);
+            var second = HeroGear(Piece("gear-b"), "account-b").Replace(
+                "\"heroes\":[", "\"heroes\":[{\"id\":\"shared\"},", StringComparison.Ordinal);
+            GearWorkbenchStore.Accept(Analyze(first), path);
+            GearWorkbenchStore.Accept(Analyze(second), path).SetMark("gear-b", GearWorkbenchMark.Locked);
+            var before = File.ReadAllBytes(path);
+            using (File.Open(path, FileMode.Open, FileAccess.Read, FileShare.Delete))
+            {
+                try
+                {
+                    GearWorkbenchStore.Accept(Analyze(second), path);
+                    throw new InvalidOperationException("快照被占用时仍然完成了写入");
+                }
+                catch (IOException ex) when (ex.Message.Contains("暂时无法读取装备快照", StringComparison.Ordinal)) { }
+            }
+            Check(before.AsSpan().SequenceEqual(File.ReadAllBytes(path))
+                && GearWorkbenchStore.Load(path).Sources.Count == 2
+                && Directory.GetFiles(directory, "*.broken-*").Length == 0, "读取失败改动了原有快照");
+
+            var conflicting = Analyze(first.Replace("gear-a", "gear-b", StringComparison.Ordinal));
+            var rejected = GearWorkbenchStore.Accept(conflicting, path);
+            Check(rejected.SaveError != null && !rejected.Diff.HasBaseline
+                && conflicting.Rows.Single().Mark == GearWorkbenchMark.None
+                && before.AsSpan().SequenceEqual(File.ReadAllBytes(path)), "冲突来源继承了标记或覆盖了历史");
+
+            var corruptPath = Path.Combine(directory, "invalid.json");
+            File.WriteAllText(corruptPath, "{");
+            try
+            {
+                GearWorkbenchStore.Accept(Analyze(second), corruptPath);
+                throw new InvalidOperationException("快照内容损坏时仍然完成了写入");
+            }
+            catch (InvalidDataException ex) when (ex.Message.Contains("装备快照内容损坏", StringComparison.Ordinal)) { }
+            Check(File.ReadAllText(corruptPath) == "{", "损坏的快照被自动替换");
+        }
+        finally { Directory.Delete(directory, recursive: true); }
+    }
+
     private static void AnonymousOverlapDoesNotBridgeDisjointAccounts()
     {
         var directory = NewDirectory();
@@ -257,7 +343,7 @@ internal static class GearWorkbenchRegression
             PieceRow("hit-r", "传说戒指", "命中套装", "效果命中", "65%", 90, false),
             PieceRow("des-w", "传说武器", "破灭套装", "攻击力", "515", 90, false, dps: true),
         };
-        var found = HeroGearFinder.Search("c5154", "调香师维波里丝", "速度+命中", rows, necklaceMainStatRule: false);
+        var found = HeroGearFinder.Search("c2110", "海盗船长芙兰", "速度+命中", rows, necklaceMainStatRule: false);
         Check(found.FeaturedCombo == "速度+命中", "没有按点选的组合搜寻：" + found.FeaturedCombo);
         Check(found.Complete, "六件套没有配齐：" + found.Text);
         Check(found.Picks.Single(pick => pick.Part == EquipmentPart.Weapon).IngameId == "spd-w-free",
@@ -269,24 +355,24 @@ internal static class GearWorkbenchRegression
         var info = free.Info;
         var heroScore = SetProfileMatcher.Match(info, int.MaxValue, necklaceMainStatRule: false)
             .SelectMany(match => match.Heroes)
-            .First(hero => hero.Code == "c5154" && hero.ComboName == "速度+命中")
+            .First(hero => hero.Code == "c2110" && hero.ComboName == "速度+命中")
             .Score;
         var direct = SetProfileMatcher.ScoreAgainstWeights(
             info,
             DemandDatabase.Instance.FindSet("速度套装")!.Profiles
                 .SelectMany(profile => profile.Heroes.Select(hero => (profile, hero)))
-                .Where(pair => pair.hero.Code == "c5154" && pair.hero.ComboName == "速度+命中")
+                .Where(pair => pair.hero.Code == "c2110" && pair.hero.ComboName == "速度+命中")
                 .OrderByDescending(pair => pair.hero.DemandContribution)
                 .Select(pair => pair)
                 .First().profile.Stats,
             DemandDatabase.Instance.FindSet("速度套装")!.Profiles
                 .SelectMany(profile => profile.Heroes)
-                .Where(hero => hero.Code == "c5154" && hero.ComboName == "速度+命中")
+                .Where(hero => hero.Code == "c2110" && hero.ComboName == "速度+命中")
                 .OrderByDescending(hero => hero.DemandContribution)
                 .First().Weights);
         Check(Math.Abs(heroScore - direct) < 0.001, "单件配装分和英雄推荐分不一致");
 
-        var empty = HeroGearFinder.Search("c5154", "调香师维波里丝", "速度+命中", Array.Empty<GearAnalysisRow>(), false);
+        var empty = HeroGearFinder.Search("c2110", "海盗船长芙兰", "速度+命中", Array.Empty<GearAnalysisRow>(), false);
         Check(!empty.Complete && empty.Text.Contains("缺少", StringComparison.Ordinal), "空库存仍显示配齐了");
         var missing = HeroGearFinder.Search("no-such-hero", "不存在", null, rows, false);
         Check(missing.Text.Contains("不在需求库", StringComparison.Ordinal), "未知英雄仍给出了搭配");

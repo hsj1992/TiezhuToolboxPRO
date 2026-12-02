@@ -42,22 +42,32 @@ public sealed class ContinuousFrameGate
     public bool TryReuse(Mat frame, string deviceSerial, DateTime utcNow, out EquipmentInfo? info)
     {
         info = null;
-        if (!_validated || _info == null || _fingerprint == null)
-            return false;
-        if (!string.Equals(deviceSerial, _deviceSerial, StringComparison.Ordinal))
-            return false;
-        if (frame.Width != _width || frame.Height != _height)
-            return false;
-        if (utcNow - _lastFullUtc >= ForceFullRecognitionInterval)
+        if (!CanReuse(frame, deviceSerial, utcNow))
             return false;
 
         var fingerprint = Fingerprint(frame, out var panel);
-        if (fingerprint == null || !fingerprint.AsSpan().SequenceEqual(_fingerprint))
-            return false;
-        if (panel != _panelRect)
+        if (!TryMatch(fingerprint, panel))
             return false;
 
-        info = Clone(_info);
+        info = _info!.Copy();
+        return true;
+    }
+
+    /// <summary>使用当前入口帧已算好的摘要判断能否跳过，无须复制缓存中的识别结果。</summary>
+    internal bool TrySkip(Mat frame, string deviceSerial, DateTime utcNow, byte[]? fingerprint, Rect panel)
+        => CanReuse(frame, deviceSerial, utcNow) && TryMatch(fingerprint, panel);
+
+    private bool CanReuse(Mat frame, string deviceSerial, DateTime utcNow)
+        => _validated && _info != null && _fingerprint != null
+            && string.Equals(deviceSerial, _deviceSerial, StringComparison.Ordinal)
+            && frame.Width == _width && frame.Height == _height
+            && utcNow >= _lastFullUtc && utcNow - _lastFullUtc < ForceFullRecognitionInterval;
+
+    private bool TryMatch(byte[]? fingerprint, Rect panel)
+    {
+        if (fingerprint == null || panel != _panelRect || !fingerprint.AsSpan().SequenceEqual(_fingerprint))
+            return false;
+
         ConsecutiveSkips++;
         return true;
     }
@@ -89,18 +99,18 @@ public sealed class ContinuousFrameGate
         bool validated,
         DateTime utcNow)
     {
-        if (!validated || fingerprint == null)
+        if (!validated || fingerprint == null || info.OcrEvidence.Any(evidence => evidence.NeedsReview))
         {
             Invalidate();
             return;
         }
 
-        _fingerprint = fingerprint;
+        _fingerprint = fingerprint.ToArray();
         _panelRect = panel;
         _width = width;
         _height = height;
         _deviceSerial = deviceSerial;
-        _info = Clone(info);
+        _info = info.Copy();
         _validated = true;
         _lastFullUtc = utcNow;
         ConsecutiveSkips = 0;
@@ -110,7 +120,7 @@ public sealed class ContinuousFrameGate
     public static byte[]? Fingerprint(Mat frame)
         => Fingerprint(frame, out _);
 
-    private static byte[]? Fingerprint(Mat frame, out Rect panel)
+    internal static byte[]? Fingerprint(Mat frame, out Rect panel)
     {
         panel = default;
         if (frame.Empty() || frame.Width < 32 || frame.Height < 32)
@@ -160,23 +170,4 @@ public sealed class ContinuousFrameGate
         return true;
     }
 
-    private static EquipmentInfo Clone(EquipmentInfo info) => new()
-    {
-        Level = info.Level,
-        EnhanceLevel = info.EnhanceLevel,
-        Quality = info.Quality,
-        MainStatName = info.MainStatName,
-        MainStatValue = info.MainStatValue,
-        SetName = info.SetName,
-        Score = info.Score,
-        RawText = info.RawText,
-        SubStats = info.SubStats.Select(sub => new SubStat
-        {
-            Name = sub.Name,
-            Value = sub.Value,
-            EnhanceValue = sub.EnhanceValue,
-            RollCount = sub.RollCount,
-            IsConverted = sub.IsConverted,
-        }).ToList(),
-    };
 }

@@ -41,13 +41,18 @@ public sealed class HeroGearSearchResult
     public bool Complete { get; init; }
     public IReadOnlyList<HeroGearPick> Picks { get; init; } = Array.Empty<HeroGearPick>();
     public string Text { get; init; } = string.Empty;
+    public HeroPanelTargets? Targets { get; init; }
+    public HeroPanelValues? Panel { get; init; }
+    public bool TargetsMet { get; init; }
+    public bool TargetSearchExhaustive { get; init; }
+    public int TargetSearchNodes { get; init; }
 }
 
 /// <summary>
 /// 按英雄的套装组合和该英雄自己的属性权重，从当前库存里拼一套 6 件。
 /// 每个部位先取该套装的最高分装备，再枚举 4+2 或 2+2+2 的部位分配。
 /// </summary>
-public static class HeroGearFinder
+public static partial class HeroGearFinder
 {
     private static readonly EquipmentPart[] Slots =
     [
@@ -62,8 +67,12 @@ public static class HeroGearFinder
         IReadOnlyList<GearAnalysisRow> rows,
         bool necklaceMainStatRule,
         GearBorrowMode borrowMode = GearBorrowMode.All,
-        string? borrowHero = null)
+        string? borrowHero = null,
+        HeroPanelTargets? targets = null,
+        CancellationToken cancellationToken = default)
     {
+        cancellationToken.ThrowIfCancellationRequested();
+        targets?.Validate();
         var entries = FindEntries(heroCode, heroName);
         if (entries.Count == 0)
         {
@@ -96,17 +105,19 @@ public static class HeroGearFinder
             combos.Insert(0, preferredCombo);
         }
 
+        if (targets is { HasAny: true })
+            return SearchTargets(entries, displayName, combos[0], byPart, necklaceMainStatRule,
+                borrowMode, borrowHero, targets, cancellationToken);
+
         var plans = new List<ComboPlan>();
         foreach (var combo in combos)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             var requirements = ParseCombo(combo);
-            if (requirements == null)
-            {
-                plans.Add(ComboPlan.Unsupported(combo));
-                continue;
-            }
-
-            plans.Add(BuildPlan(combo, requirements, entries, byPart, necklaceMainStatRule));
+            var weights = requirements == null ? null : ResolveComboWeights(combo, requirements, entries);
+            plans.Add(requirements == null || weights == null
+                ? ComboPlan.Unsupported(combo)
+                : BuildPlan(combo, requirements, weights, byPart, necklaceMainStatRule, cancellationToken));
         }
 
         var featured = plans[0];
@@ -214,15 +225,12 @@ public static class HeroGearFinder
         return requirements;
     }
 
-    private static ComboPlan BuildPlan(
+    private static ComboWeights? ResolveComboWeights(
         string combo,
         IReadOnlyList<HeroSetRequirement> requirements,
-        IReadOnlyList<WeightEntry> entries,
-        IReadOnlyDictionary<EquipmentPart, IReadOnlyList<GearAnalysisRow>> byPart,
-        bool necklaceMainStatRule)
+        IReadOnlyList<WeightEntry> entries)
     {
         var weights = new WeightEntry?[requirements.Count];
-        var notes = new List<string>();
         for (var i = 0; i < requirements.Count; i++)
         {
             weights[i] = entries
@@ -240,20 +248,33 @@ public static class HeroGearFinder
             .Select(pair => pair.entry)
             .FirstOrDefault();
         if (primary == null)
-            return ComboPlan.Unsupported(combo);
+            return null;
 
+        var bySet = new Dictionary<string, WeightEntry>(StringComparer.Ordinal);
+        var notes = new List<string>();
         for (var i = 0; i < weights.Length; i++)
         {
-            if (weights[i] != null)
-                continue;
-            weights[i] = primary;
-            notes.Add($"{requirements[i].SetName}没有单独的英雄权重，已沿用{primary.SetName}的权重，仍然只从{requirements[i].SetName}里挑。");
+            var setName = requirements[i].SetName;
+            var weight = weights[i];
+            bySet.TryAdd(setName, weight ?? primary);
+            if (weight == null)
+                notes.Add($"{setName}没有单独的英雄权重，已沿用{primary.SetName}的权重，仍然只从{setName}里挑。");
         }
+        return new ComboWeights(primary, bySet, notes);
+    }
 
-        var cache = new Dictionary<string, double>(StringComparer.Ordinal);
+    private static ComboPlan BuildPlan(
+        string combo,
+        IReadOnlyList<HeroSetRequirement> requirements,
+        ComboWeights weights,
+        IReadOnlyDictionary<EquipmentPart, IReadOnlyList<GearAnalysisRow>> byPart,
+        bool necklaceMainStatRule, CancellationToken cancellationToken, Dictionary<ScoreKey, double>? cache = null)
+    {
+        cache ??= new Dictionary<ScoreKey, double>();
         var best = new SlotChoice[Slots.Length, requirements.Count + 1];
         for (var partIndex = 0; partIndex < Slots.Length; partIndex++)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             var part = Slots[partIndex];
             if (!byPart.TryGetValue(part, out var pool))
                 continue;
@@ -261,13 +282,13 @@ public static class HeroGearFinder
             {
                 best[partIndex, req] = Choose(
                     pool.Where(row => row.Info.SetName == requirements[req].SetName),
-                    weights[req]!,
+                    weights.BySet[requirements[req].SetName],
                     necklaceMainStatRule,
                     cache,
-                    requirements[req].SetName);
+                    requirements[req].SetName, cancellationToken);
             }
 
-            best[partIndex, requirements.Count] = Choose(pool, primary, necklaceMainStatRule, cache, null);
+            best[partIndex, requirements.Count] = Choose(pool, weights.Primary, necklaceMainStatRule, cache, null, cancellationToken);
         }
 
         var assignment = Enumerable.Repeat(-1, Slots.Length).ToArray();
@@ -318,6 +339,7 @@ public static class HeroGearFinder
 
         void Recurse(int requirementIndex)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             if (requirementIndex == requirements.Count)
             {
                 Consider();
@@ -357,7 +379,7 @@ public static class HeroGearFinder
             Supported = true,
             Picks = picksResult,
             Loose = loose,
-            Notes = notes,
+            Notes = weights.Notes,
             Filled = picksResult.Count(pick => pick.IngameId != null),
             Total = picksResult.Sum(pick => pick.MatchScore),
             Requirements = requirements,
@@ -368,13 +390,14 @@ public static class HeroGearFinder
         IEnumerable<GearAnalysisRow> pool,
         WeightEntry entry,
         bool necklaceMainStatRule,
-        Dictionary<string, double> cache,
-        string? requiredSet)
+        Dictionary<ScoreKey, double> cache,
+        string? requiredSet, CancellationToken cancellationToken = default)
     {
         SlotChoice best = default;
         var found = false;
         foreach (var row in pool)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             var score = Score(row, entry, necklaceMainStatRule && requiredSet != null, cache);
             if (score <= 0)
                 continue;
@@ -405,9 +428,9 @@ public static class HeroGearFinder
         GearAnalysisRow row,
         WeightEntry entry,
         bool applyNecklaceRule,
-        Dictionary<string, double> cache)
+        Dictionary<ScoreKey, double> cache)
     {
-        var key = ItemKey(row) + "|" + entry.Profile.Id + "|" + entry.SetCode + "|" + (applyNecklaceRule ? "1" : "0");
+        var key = new ScoreKey(row, entry, applyNecklaceRule);
         if (cache.TryGetValue(key, out var cached))
             return cached;
         var info = row.Evaluation?.SelectedInfo ?? row.Info;
@@ -548,10 +571,7 @@ public static class HeroGearFinder
         _ => "未知",
     };
 
-    private static string ItemKey(GearAnalysisRow row)
-        => string.IsNullOrEmpty(row.WorkbenchKey)
-            ? row.Item.IngameId + "#" + row.Item.SourceIndex
-            : row.WorkbenchKey;
+    private readonly record struct ScoreKey(GearAnalysisRow Row, WeightEntry Entry, bool ApplyNecklaceRule);
 
     private static IEnumerable<int[]> Combinations(IReadOnlyList<int> pool, int take)
     {
@@ -592,6 +612,9 @@ public static class HeroGearFinder
         public required DemandProfile Profile { get; init; }
         public required DemandHeroBuild Hero { get; init; }
     }
+
+    private sealed record ComboWeights(WeightEntry Primary, IReadOnlyDictionary<string, WeightEntry> BySet,
+        IReadOnlyList<string> Notes);
 
     private sealed class ComboPlan
     {

@@ -1,7 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using TiezhuToolbox.Modules.GearScan;
-using TiezhuToolbox.Modules.StarForge;
 
 namespace TiezhuToolbox;
 
@@ -11,12 +10,14 @@ public class AppSettings
     public const int CurrentVersion = 16;
 
     public int Version { get; set; } = CurrentVersion;
+    public bool NightMode { get; set; }
     public decimal LeftThreshold { get; set; } = 24;
     public decimal RightThreshold { get; set; } = 24;
     public decimal Level88Threshold { get; set; } = 28;
     public string RecognitionHotKey { get; set; } = "F2";
     public bool ContinuousRecognition { get; set; }
-    public decimal RecognitionIntervalSeconds { get; set; } = 0.1M;
+    /// <summary>新安装默认 0.4 秒。已经写进设置文件的旧值保持不变，最短仍可调到 0.1 秒。</summary>
+    public decimal RecognitionIntervalSeconds { get; set; } = 0.4M;
     public string AdbAddress { get; set; } = "127.0.0.1:16384";
     /// <summary>
     /// 成功连接过的 ADB 地址历史（最多 8 条，最新在前），仅用于启动自动连接与顶栏下拉。
@@ -46,8 +47,6 @@ public class AppSettings
     public bool ConversionPreferProfileScore { get; set; }
     /// <summary>不参与装备用途匹配的需求子类，键格式为“套装代码/子类代码”。</summary>
     public List<string> DisabledDemandProfiles { get; set; } = new();
-    public int StarForgeMaximumChanges { get; set; } = 100;
-    public List<StarForgeTargetSetting> StarForgeTargets { get; set; } = CreateDefaultStarForgeTargets();
     /// <summary>练度预设。旧设置文件没有该字段时按中坚冲分，不改已保存的分数门槛。</summary>
     public Modules.Recommend.ProgressionPreset ProgressionPreset { get; set; } = Modules.Recommend.ProgressionPreset.Standard;
     /// <summary>下次启动是否恢复迷你悬浮窗。</summary>
@@ -67,7 +66,6 @@ public class AppSettings
         RecognitionIntervalSeconds = Math.Clamp(RecognitionIntervalSeconds, 0.1M, 60M);
         AutoEnhanceMaxEquipment = Math.Clamp(AutoEnhanceMaxEquipment, 1, 999);
         MinimumDemandMatchScore = Math.Clamp(MinimumDemandMatchScore, 0, 100);
-        StarForgeMaximumChanges = Math.Clamp(StarForgeMaximumChanges, 1, 9999);
         if (AutoEnhanceDisposalMethod is not ("出售" or "分解"))
             AutoEnhanceDisposalMethod = "出售";
         if (!Enum.TryParse<Keys>(RecognitionHotKey, out var key) || key is < Keys.F1 or > Keys.F12)
@@ -96,35 +94,7 @@ public class AppSettings
             .Distinct(StringComparer.Ordinal)
             .OrderBy(key => key, StringComparer.Ordinal)
             .ToList();
-
-        StarForgeTargets ??= new List<StarForgeTargetSetting>();
-        var defaults = CreateDefaultStarForgeTargets();
-        StarForgeTargets = StarForgeTargets.Take(4).Select((target, index) =>
-        {
-            target ??= defaults[index];
-            if (!StarForgeRules.StatNames.Contains(target.StatName, StringComparer.Ordinal))
-                target.StatName = defaults[index].StatName;
-            target.MinimumValue = Math.Clamp(target.MinimumValue, 0, 99999);
-            return target;
-        }).ToList();
-        while (StarForgeTargets.Count < 4)
-            StarForgeTargets.Add(defaults[StarForgeTargets.Count]);
     }
-
-    private static List<StarForgeTargetSetting> CreateDefaultStarForgeTargets() =>
-    [
-        new() { Enabled = true, StatName = "速度", MinimumValue = 5 },
-        new() { StatName = "暴击率", MinimumValue = 5 },
-        new() { StatName = "暴击伤害", MinimumValue = 7 },
-        new() { StatName = "攻击力%", MinimumValue = 8 },
-    ];
-}
-
-public sealed class StarForgeTargetSetting
-{
-    public bool Enabled { get; set; }
-    public string StatName { get; set; } = "速度";
-    public double MinimumValue { get; set; } = 5;
 }
 
 internal static class AppSettingsStore

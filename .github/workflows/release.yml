@@ -21,26 +21,35 @@ jobs:
       - name: 获取源码
         uses: actions/checkout@v6
 
-      - name: 安装 .NET 9
+      - name: 安装 .NET 10 LTS
         uses: actions/setup-dotnet@v4
         with:
-          dotnet-version: "9.0.x"
+          dotnet-version: "10.0.x"
 
       - name: 发布程序
         run: >
           dotnet publish
           src/TiezhuToolbox/TiezhuToolbox.csproj
           --configuration Release
-          --runtime win-x64
-          --self-contained true
-          -p:PublishSingleFile=true
-          -p:IncludeAllContentForSelfExtract=true
+          -p:PublishProfile=win-x64
           --output publish
+
+      - name: 单文件发布包隔离验收
+        shell: pwsh
+        run: ./tools/Verify-Release.ps1 -PublishDirectory publish -OutputDirectory tmp/release-verification -ExpectedTag $env:GITHUB_REF_NAME
+
+      - name: 保存发布验收报告
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-verification
+          path: tmp/release-verification/*.json
+          if-no-files-found: warn
 
       - name: 打包发布文件
         shell: pwsh
         run: |
-          $archive = "TiezhuToolboxPRO-${{ github.ref_name }}-win-x64.zip"
+          $archive = "TiezhuToolboxPRO-${env:GITHUB_REF_NAME}-win-x64.zip"
           Compress-Archive -Path "publish\*" -DestinationPath $archive
           "RELEASE_ARCHIVE=$archive" >> $env:GITHUB_ENV
 
@@ -49,7 +58,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "${{ github.ref_name }}" `
+          gh release create "$env:GITHUB_REF_NAME" `
             "$env:RELEASE_ARCHIVE" `
-            --title "铁柱工具箱PRO ${{ github.ref_name }}" `
-            --notes-file ".github/release-notes/${{ github.ref_name }}.md"
+            --verify-tag `
+            --title "铁柱工具箱PRO $env:GITHUB_REF_NAME" `
+            --notes-file ".github/release-notes/${env:GITHUB_REF_NAME}.md"

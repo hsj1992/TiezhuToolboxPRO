@@ -27,8 +27,7 @@ public static class EpicSevenTransportDecoder
         IReadOnlySet<ushort> ports = serverPorts.Length == 0
             ? DefaultServerPorts
             : new HashSet<ushort>(serverPorts);
-        var segments = PcapngPayloadExtractor.ReadTcpSegments(pcapngPath, cancellationToken)
-            .Where(segment => ports.Contains(segment.SourcePort) && segment.Payload.Length > 0)
+        var segments = PcapngPayloadExtractor.ReadTcpSegments(pcapngPath, ports, cancellationToken)
             .GroupBy(segment => new Direction(
                 segment.SourceAddress,
                 segment.DestinationAddress,
@@ -39,8 +38,7 @@ public static class EpicSevenTransportDecoder
         foreach (var direction in segments)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            var stream = Reassemble(direction, cancellationToken);
-            result.AddRange(DecodeStream(stream, cancellationToken));
+            result.AddRange(ReassembleAndDecode(direction, cancellationToken));
         }
         return result;
     }
@@ -78,7 +76,8 @@ public static class EpicSevenTransportDecoder
     private static int Transform(byte value, byte xorOffset, int relativeOffset) =>
         xorOffset == 0 ? value : value ^ XorKey[(xorOffset + relativeOffset) % XorKey.Length];
 
-    private static byte[] Reassemble(IEnumerable<PcapngPayloadExtractor.CapturedTcpSegment> source, CancellationToken cancellationToken)
+    private static IReadOnlyList<byte[]> ReassembleAndDecode(
+        IEnumerable<PcapngPayloadExtractor.CapturedTcpSegment> source, CancellationToken cancellationToken)
     {
         var ordered = source.OrderBy(segment => segment.Sequence).ToArray();
         if (ordered.Length == 0)
@@ -101,7 +100,7 @@ public static class EpicSevenTransportDecoder
             output.Write(segment.Payload, overlap, segment.Payload.Length - overlap);
             nextSequence = segment.Sequence + checked((uint)segment.Payload.Length);
         }
-        return output.ToArray();
+        return DecodeStream(output.GetBuffer().AsSpan(0, checked((int)output.Length)), cancellationToken);
     }
 
     private readonly record struct Direction(

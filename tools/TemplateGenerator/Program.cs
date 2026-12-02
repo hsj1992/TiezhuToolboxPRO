@@ -1,6 +1,6 @@
 using OpenCvSharp;
 
-var screenshotsDir = @"E:\coding\TiezhuToolboxPRO\src\TiezhuToolbox\bin\Release\net9.0-windows\win-x64\publish\screenshots";
+var screenshotsDir = @"E:\coding\TiezhuToolboxPRO\src\TiezhuToolbox\bin\Release\net10.0-windows\win-x64\publish\screenshots";
 var outputDir = @"E:\coding\TiezhuToolboxPRO\src\TiezhuToolbox\Assets\Templates";
 
 Directory.CreateDirectory(Path.Combine(outputDir, "digits"));

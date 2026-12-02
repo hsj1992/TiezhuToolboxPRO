@@ -5,6 +5,16 @@ namespace OcrTest;
 
 internal sealed record OcrInput(string TemplateDirectory, string[] Images)
 {
+    internal static string RepositoryPath(params string[] parts)
+    {
+        for (var directory = new DirectoryInfo(AppContext.BaseDirectory); directory != null; directory = directory.Parent)
+        {
+            if (File.Exists(Path.Combine(directory.FullName, "src", "TiezhuToolbox", "TiezhuToolbox.csproj")))
+                return Path.Combine(new[] { directory.FullName }.Concat(parts).ToArray());
+        }
+        return Path.GetFullPath(Path.Combine(parts));
+    }
+
     public static OcrInput Parse(string[] args)
     {
         string? screenshots = null;
@@ -38,7 +48,8 @@ internal sealed record OcrInput(string TemplateDirectory, string[] Images)
                       Path.Combine(AppContext.BaseDirectory, "Fixtures", "OcrConversion", "unconverted.png"),
                       Path.Combine(AppContext.BaseDirectory, "Fixtures", "OcrLevels", "level-80.png"),
                       Path.Combine(AppContext.BaseDirectory, "Fixtures", "OcrLevels", "level-90-red-badge.png"),
-                      Path.Combine(AppContext.BaseDirectory, "Fixtures", "OcrLevels", "level-90-locked.png")];
+                      Path.Combine(AppContext.BaseDirectory, "Fixtures", "OcrLevels", "level-90-locked.png"),
+                      Path.Combine(AppContext.BaseDirectory, "Fixtures", "OcrStats", "speed-value-detached.png")];
             foreach (var image in images)
                 if (!File.Exists(Path.ChangeExtension(image, ".expected.json")))
                     throw new FileNotFoundException("缺少固定样本预期：" + Path.ChangeExtension(image, ".expected.json"));

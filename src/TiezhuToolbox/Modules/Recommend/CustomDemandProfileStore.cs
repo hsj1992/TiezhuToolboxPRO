@@ -49,15 +49,25 @@ public sealed class CustomDemandProfileStore
         new(() => new CustomDemandProfileStore());
     private readonly List<CustomDemandProfile> _profiles = new();
     private long _dataVersion;
+    private CustomDemandProfileSnapshot _snapshot = new(0, Array.Empty<CustomDemandProfile>());
 
     public static CustomDemandProfileStore Instance => LazyInstance.Value;
     public IReadOnlyList<CustomDemandProfile> Profiles => _profiles.Select(Clone).ToList();
     public string ErrorMessage { get; private set; } = string.Empty;
 
     /// <summary>手动子类数据版本：每次成功修改递增，供上层评估缓存判定数据是否变更。</summary>
-    public long DataVersion => Interlocked.Read(ref _dataVersion);
+    public long DataVersion => CaptureSnapshot().Version;
 
-    private CustomDemandProfileStore() => Load();
+    public CustomDemandProfileSnapshot CaptureSnapshot() => Volatile.Read(ref _snapshot);
+
+    private void PublishSnapshot()
+        => Volatile.Write(ref _snapshot, new CustomDemandProfileSnapshot(++_dataVersion, _profiles));
+
+    private CustomDemandProfileStore()
+    {
+        Load();
+        PublishSnapshot();
+    }
 
     public IReadOnlyList<CustomDemandProfile> GetProfiles(string setCode) => _profiles
         .Where(profile => string.Equals(profile.SetCode, setCode, StringComparison.Ordinal))
@@ -89,7 +99,7 @@ public sealed class CustomDemandProfileStore
         try
         {
             Save();
-            Interlocked.Increment(ref _dataVersion);
+            PublishSnapshot();
         }
         catch
         {
@@ -112,7 +122,7 @@ public sealed class CustomDemandProfileStore
         try
         {
             Save();
-            Interlocked.Increment(ref _dataVersion);
+            PublishSnapshot();
         }
         catch
         {
@@ -133,7 +143,7 @@ public sealed class CustomDemandProfileStore
         try
         {
             Save();
-            Interlocked.Increment(ref _dataVersion);
+            PublishSnapshot();
         }
         catch
         {

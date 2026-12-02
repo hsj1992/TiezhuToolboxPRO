@@ -1,0 +1,51 @@
+{
+  "Width": 416,
+  "Height": 608,
+  "Contours": 28,
+  "Seed": 20260930,
+  "Runs": 100,
+  "Results": [
+    {
+      "Round": 1,
+      "Mode": "full",
+      "P50Ms": 2.6629,
+      "P95Ms": 3.2312,
+      "MaskBytesPerPass": 7081984
+    },
+    {
+      "Round": 1,
+      "Mode": "local",
+      "P50Ms": 0.1517,
+      "P95Ms": 0.1901,
+      "MaskBytesPerPass": 88032
+    },
+    {
+      "Round": 2,
+      "Mode": "local",
+      "P50Ms": 0.2263,
+      "P95Ms": 0.2791,
+      "MaskBytesPerPass": 88032
+    },
+    {
+      "Round": 2,
+      "Mode": "full",
+      "P50Ms": 2.6453,
+      "P95Ms": 3.5346,
+      "MaskBytesPerPass": 7081984
+    },
+    {
+      "Round": 3,
+      "Mode": "full",
+      "P50Ms": 2.6225,
+      "P95Ms": 3.1127,
+      "MaskBytesPerPass": 7081984
+    },
+    {
+      "Round": 3,
+      "Mode": "local",
+      "P50Ms": 0.147,
+      "P95Ms": 0.177,
+      "MaskBytesPerPass": 88032
+    }
+  ]
+}

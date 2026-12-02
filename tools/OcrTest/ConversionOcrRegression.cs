@@ -127,11 +127,14 @@ internal static class ConversionOcrRegression
         var after = await engine.RecognizeAsync(afterPath);
         OcrInput.Validate(beforePath, before);
         OcrInput.Validate(afterPath, after);
-        var beforeSimulation = ConversionStoneSimulator.Evaluate(before, true, true);
-        var afterSimulation = ConversionStoneSimulator.Evaluate(after, true, true);
+        var (disabled, profiles) = FixedProfile(before.SetName, "暴击伤害", "速度", "生命值", "效果命中");
+        var beforeSimulation = ConversionStoneSimulator.Evaluate(before, true, true, disabled, customProfiles: profiles);
+        var afterSimulation = ConversionStoneSimulator.Evaluate(after, true, true, disabled, customProfiles: profiles);
         if (!beforeSimulation.Applied || !afterSimulation.Applied
             || Math.Abs(beforeSimulation.Score - 66.38) > 0.001
             || Math.Abs(afterSimulation.Score - beforeSimulation.Score) > 0.001
+            || beforeSimulation.EffectiveInfo.SubStats[2].Name != "效果命中"
+            || beforeSimulation.EffectiveInfo.SubStats[2].Value != "14%"
             || afterSimulation.EffectiveInfo.SubStats[2].Name != "效果命中"
             || afterSimulation.EffectiveInfo.SubStats[2].Value != "14%"
             || after.SubStats[2].Value != "10%")
@@ -142,22 +145,23 @@ internal static class ConversionOcrRegression
                 != JsonSerializer.Serialize(afterSimulation.EffectiveInfo.SubStats[index]))
                 throw new InvalidOperationException("同属性提值修改了其他词条");
 
-        var advice = EnhancementAdvisor.Analyze(after, 24, 24, simulateConversionStone: true,
-            conversionPreferProfileScore: true);
+        var advice = EnhancementAdvisor.Analyze(after, 24, 24, disabledDemandProfiles: disabled,
+            simulateConversionStone: true, conversionPreferProfileScore: true, customProfiles: profiles);
         if (advice.Advice != EnhanceAdvice.Keep || advice.Text != "需转换达标后保留"
             || !advice.Detail.Contains("62.38") || !advice.Detail.Contains("66.38")
             || !advice.Detail.Contains("14%"))
             throw new InvalidOperationException("已转换装备的建议必须说明当前分数及尚未实现的目标");
-        if (EnhancementAdvisor.Analyze(after, 24, 24).Advice != EnhanceAdvice.GiveUp)
+        if (EnhancementAdvisor.Analyze(after, 24, 24, disabledDemandProfiles: disabled,
+                customProfiles: profiles).Advice != EnhanceAdvice.GiveUp)
             throw new InvalidOperationException("关闭模拟时应按当前实际分数评估");
         var full = afterSimulation.EffectiveInfo;
-        if (ConversionStoneSimulator.Evaluate(full, true, true).Applied)
+        if (ConversionStoneSimulator.Evaluate(full, true, true, disabled, customProfiles: profiles).Applied)
             throw new InvalidOperationException("已经达到满值的同属性不应重复提示转换");
-        if (EnhancementAdvisor.Analyze(full, 24, 24, simulateConversionStone: true,
-            conversionPreferProfileScore: true).Text != "建议保留")
+        if (EnhancementAdvisor.Analyze(full, 24, 24, disabledDemandProfiles: disabled,
+                simulateConversionStone: true, conversionPreferProfileScore: true, customProfiles: profiles).Text != "建议保留")
             throw new InvalidOperationException("实际达标后应直接建议保留");
-        var beforeAdvice = EnhancementAdvisor.Analyze(before, 24, 24, simulateConversionStone: true,
-            conversionPreferProfileScore: true);
+        var beforeAdvice = EnhancementAdvisor.Analyze(before, 24, 24, disabledDemandProfiles: disabled,
+            simulateConversionStone: true, conversionPreferProfileScore: true, customProfiles: profiles);
         if (beforeAdvice.Advice != EnhanceAdvice.Reforge || !beforeAdvice.Detail.Contains("14%"))
             throw new InvalidOperationException("重铸建议必须附带转换数值条件");
         Console.WriteLine("重铸转换闭环通过：59.12 → 目标66.38；实际62.38 → 命中14%后保留");
@@ -171,18 +175,43 @@ internal static class ConversionOcrRegression
                 new() { Name = "效果命中", Value = "28%", RollCount = 3 }],
         };
         armor.Score = EquipmentScoreCalculator.Calculate(armor.SubStats);
-        var armorSimulation = ConversionStoneSimulator.Evaluate(armor, true, true);
+        var (armorDisabled, armorProfiles) = FixedProfile(armor.SetName, "暴击伤害", "速度", "防御力", "生命值");
+        var armorSimulation = ConversionStoneSimulator.Evaluate(armor, true, true, armorDisabled, customProfiles: armorProfiles);
         var armorOriginal = ConversionStoneSimulator.WithoutConversionForEvaluation(armor);
         var armorAdvice = EnhancementAdvisor.Analyze(armor, 24, 24, minimumDemandMatchScore: 0,
-            simulateConversionStone: true, conversionPreferProfileScore: true);
+            disabledDemandProfiles: armorDisabled, simulateConversionStone: true,
+            conversionPreferProfileScore: true, customProfiles: armorProfiles);
         if (armorOriginal.Score != 72.75 || armorSimulation.Score != 61.75
             || armorAdvice.Advice != EnhanceAdvice.Reforge || !armorAdvice.UsesUnconvertedRoute
             || !armorAdvice.Detail.Contains("72.75") || !armorAdvice.Detail.Contains("61.75"))
             throw new InvalidOperationException($"侧写转换不能否定不转换的达标路线：{armorAdvice}");
         var strictAdvice = EnhancementAdvisor.Analyze(armor, 24, 24, minimumDemandMatchScore: 100,
-            simulateConversionStone: true, conversionPreferProfileScore: true);
+            disabledDemandProfiles: armorDisabled, simulateConversionStone: true,
+            conversionPreferProfileScore: true, customProfiles: armorProfiles);
         if (strictAdvice.Advice == EnhanceAdvice.Reforge)
             throw new InvalidOperationException("不转换回退绕过了匹配度门槛");
         Console.WriteLine("不转换路线回归通过：72.75 与61.75分别评估，保留匹配门槛");
+    }
+
+    private static (HashSet<string> Disabled, CustomDemandProfileSnapshot Profiles) FixedProfile(
+        string setName, params string[] stats)
+    {
+        // 固定转换用例的侧写权重，避免赛季需求更新或本地配置改变本测试的转换方向。
+        var set = DemandDatabase.Instance.FindSet(setName)
+            ?? throw new InvalidOperationException($"测试套装不存在：{setName}");
+        var disabled = set.Profiles.Select(profile => SetProfileMatcher.CreateProfileKey(set.Code, profile.Id))
+            .ToHashSet(StringComparer.Ordinal);
+        var profiles = new CustomDemandProfileSnapshot(0,
+        [
+            new CustomDemandProfile
+            {
+                Id = "test-conversion-route",
+                SetCode = set.Code,
+                Name = "转换路线回归",
+                Stats = stats.ToList(),
+                Weights = stats.ToDictionary(stat => stat, _ => 1d, StringComparer.Ordinal),
+            },
+        ]);
+        return (disabled, profiles);
     }
 }

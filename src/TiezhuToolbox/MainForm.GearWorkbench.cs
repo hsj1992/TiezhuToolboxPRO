@@ -31,12 +31,12 @@ public partial class MainForm
             ReadOnly = false,
             Size = new Size(120, 28),
             Radius = 6,
-            ColorScheme = AntdUI.TAMode.Dark,
+            ColorScheme = AntdUI.TAMode.Auto,
             BackColor = E7Theme.Raised,
             ForeColor = E7Theme.Text,
-            BorderColor = Color.FromArgb(72, 65, 51),
-            BorderHover = E7Theme.Gold,
-            BorderActive = E7Theme.Gold,
+            BorderColor = E7Theme.InputBorder,
+            BorderHover = E7Theme.AccentText,
+            BorderActive = E7Theme.AccentText,
             Margin = new Padding(0, 2, 0, 0),
         };
         foreach (var name in GearListPresets.Names)
@@ -73,52 +73,53 @@ public partial class MainForm
         return button;
     }
 
-    private void RememberGearWorkbench(GearBatchResult result)
-    {
-        try
-        {
-            _gearWorkbench = GearWorkbenchStore.Accept(result, GearWorkbenchStore.DefaultPath);
-            _lblGearAnalysisProgress.Text = _gearWorkbench.ProgressLine(result);
-            if (_gearWorkbench.SaveError != null)
-                UpdateStatus("装备快照保存失败：" + _gearWorkbench.SaveError);
-        }
-        catch (Exception ex)
-        {
-            _gearWorkbench = null;
-            _lblGearAnalysisProgress.Text = $"完成 {result.Rows.Count} 件，{result.Elapsed.TotalSeconds:0.0} 秒";
-            UpdateStatus("装备快照对比失败：" + ex.Message);
-        }
-    }
-
     private void GearAnalysisGrid_CellFormatting(object? sender, DataGridViewCellFormattingEventArgs e)
     {
         if (e.RowIndex < 0 || e.RowIndex >= _gearAnalysisView.Count || e.CellStyle == null)
             return;
         var diff = _gearAnalysisView[e.RowIndex].Diff;
         if (diff == GearDiffKind.Added)
-            e.CellStyle.BackColor = Color.FromArgb(24, 58, 44);
+            e.CellStyle.BackColor = E7Theme.SuccessSurface;
         else if (diff == GearDiffKind.Changed)
-            e.CellStyle.BackColor = Color.FromArgb(58, 46, 24);
+            e.CellStyle.BackColor = E7Theme.WarningSurface;
     }
 
-    private void GearAnalysisGrid_CellClick(object? sender, DataGridViewCellEventArgs e)
+    private async void GearAnalysisGrid_CellClick(object? sender, DataGridViewCellEventArgs e)
     {
+        if (_shutdownRequested || _gearAnalysisBusy) return;
+        using var operation = TrackOperation();
         if (e.RowIndex < 0 || e.ColumnIndex != GearMarkColumnIndex || e.RowIndex >= _gearAnalysisView.Count)
             return;
         var row = _gearAnalysisView[e.RowIndex];
-        row.Mark = GearPresentation.NextMark(row.Mark);
+        var next = GearPresentation.NextMark(row.Mark);
+        var session = _gearWorkbench;
+        if (session == null || session.SaveError != null)
+        {
+            UpdateStatus("当前装备快照未保存，无法保存处理标记");
+            return;
+        }
+        _gearAnalysisGrid.Enabled = false;
         try
         {
-            _gearWorkbench?.SetMark(row.WorkbenchKey, row.Mark);
+            await Task.Run(() => session.SetMark(row.WorkbenchKey, next));
+            row.Mark = next;
         }
         catch (Exception ex)
         {
             UpdateStatus("处理标记保存失败：" + ex.Message);
         }
+        finally
+        {
+            if (!IsDisposed && !Disposing) _gearAnalysisGrid.Enabled = true;
+        }
 
-        _gearAnalysisGrid.InvalidateRow(e.RowIndex);
-        if (_gearAnalysisGrid.CurrentCell?.RowIndex == e.RowIndex)
-            ShowSelectedGearAnalysisDetail();
+        if (IsDisposed || Disposing || !ReferenceEquals(session, _gearWorkbench)) return;
+        ApplyGearAnalysisFilter();
+        var currentIndex = _gearAnalysisView.IndexOf(row);
+        if (currentIndex >= 0)
+            _gearAnalysisGrid.InvalidateRow(currentIndex);
+        if (ReferenceEquals(GetSelectedGearAnalysisRow(), row))
+            ShowSelectedGearAnalysisDetail(refreshMark: true);
     }
 
     private void ExportGearAnalysisCsv()
@@ -276,8 +277,13 @@ public partial class MainForm
 
     private async void ShowHeroGearFromDemand(DemandHeroBuild hero)
     {
-        if (_heroGearSearchBusy)
+        if (_heroGearSearchBusy || _shutdownRequested)
             return;
+        if (_gearAnalysisBusy)
+        {
+            UpdateStatus("请等待当前装备分析完成后再打开配装工坊");
+            return;
+        }
         if (_gearAnalysisResult == null)
         {
             UpdateStatus("请先在装备分析页导入并完成分析，再为英雄寻找搭配");
@@ -292,6 +298,8 @@ public partial class MainForm
 
         var result = _gearAnalysisResult;
         var generation = _gearAnalysisGeneration;
+        using var operation = TrackOperation();
+        var cancellationToken = _shutdownCancellation.Token;
         _heroGearSearchBusy = true;
         UpdateStatus($"正在为 {hero.Name} 从装备库搭配…");
         try
@@ -301,8 +309,8 @@ public partial class MainForm
                 hero.Name,
                 hero.ComboName,
                 result.Rows,
-                result.Options.CriticalNecklaceMainStatRule));
-            if (generation != _gearAnalysisGeneration || IsDisposed || Disposing)
+                result.Options.CriticalNecklaceMainStatRule, cancellationToken: cancellationToken), cancellationToken);
+            if (generation != _gearAnalysisGeneration || _shutdownRequested || IsDisposed || Disposing)
                 return;
             var occupied = result.Rows
                 .Where(row => row.Item.IsEquipped)
@@ -318,16 +326,20 @@ public partial class MainForm
                 sourceKey,
                 occupied,
                 found,
-                (mode, borrow) => HeroGearFinder.Search(
+                (mode, borrow, targets, token) => Task.Run(() => HeroGearFinder.Search(
                     hero.Code,
                     hero.Name,
                     hero.ComboName,
                     result.Rows,
                     result.Options.CriticalNecklaceMainStatRule,
                     mode,
-                    borrow));
-            UpdateStatus($"{hero.Name}：{found.FeaturedCombo} {(found.Complete ? "六件齐全" : "还有空位")}");
+                    borrow,
+                    targets,
+                    token), token), cancellationToken);
+            if (!_shutdownRequested && !IsDisposed)
+                UpdateStatus($"{hero.Name}：{found.FeaturedCombo} {(found.Complete ? "六件齐全" : "还有空位")}");
         }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { }
         catch (Exception ex)
         {
             if (!IsDisposed)
@@ -341,6 +353,8 @@ public partial class MainForm
 
     private bool TryGetGearExportRows(out List<GearAnalysisRow> rows)
     {
+        if (_gearAnalysisSearchTimer?.Enabled == true)
+            ApplyGearAnalysisFilter();
         rows = _gearAnalysisView;
         if (_gearAnalysisResult == null)
         {
@@ -377,6 +391,7 @@ internal static class GearTextWindow
             ForeColor = E7Theme.Text,
             Font = formFont,
         };
+        form.HandleCreated += (_, _) => E7Theme.ApplyCaption(form);
         var box = new TextBox
         {
             Multiline = true,

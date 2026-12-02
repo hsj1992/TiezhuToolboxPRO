@@ -1,0 +1,535 @@
+{
+  "Success": true,
+  "Iterations": 700,
+  "FullRecognitions": 700,
+  "Reused": 500,
+  "ReviewRejected": 200,
+  "DurationSeconds": 230.8408035,
+  "PrivateGrowthBytes": 39649280,
+  "HandleGrowth": -1,
+  "Checkpoints": [
+    {
+      "Iteration": 0,
+      "ElapsedSeconds": 3.4008012,
+      "PrivateBytes": 323092480,
+      "ManagedBytes": 35390960,
+      "Handles": 490,
+      "Gen2Collections": 1,
+      "DroppedDiagnostics": 0
+    },
+    {
+      "Iteration": 14,
+      "ElapsedSeconds": 8.6505842,
+      "PrivateBytes": 341299200,
+      "ManagedBytes": 47568704,
+      "Handles": 496,
+      "Gen2Collections": 2,
+      "DroppedDiagnostics": 0
+    },
+    {
+      "Iteration": 28,
+      "ElapsedSeconds": 14.1420096,
+      "PrivateBytes": 351813632,
+      "ManagedBytes": 34506888,
+      "Handles": 496,
+      "Gen2Collections": 2,
+      "DroppedDiagnostics": 0
+    },
+    {
+      "Iteration": 42,
+      "ElapsedSeconds": 19.5484983,
+      "PrivateBytes": 349659136,
+      "ManagedBytes": 52188080,
+      "Handles": 496,
+      "Gen2Collections": 2,
+      "DroppedDiagnostics": 0
+    },
+    {
+      "Iteration": 56,
+      "ElapsedSeconds": 24.7114559,
+      "PrivateBytes": 359993344,
+      "ManagedBytes": 72884176,
+      "Handles": 494,
+      "Gen2Collections": 2,
+      "DroppedDiagnostics": 0
+    },
+    {
+      "Iteration": 70,
+      "ElapsedSeconds": 29.9328293,
+      "PrivateBytes": 364810240,
+      "ManagedBytes": 42145928,
+      "Handles": 494,
+      "Gen2Collections": 2,
+      "DroppedDiagnostics": 0
+    },
+    {
+      "Iteration": 84,
+      "ElapsedSeconds": 34.9761563,
+      "PrivateBytes": 362106880,
+      "ManagedBytes": 59827272,
+      "Handles": 495,
+      "Gen2Collections": 2,
+      "DroppedDiagnostics": 0
+    },
+    {
+      "Iteration": 98,
+      "ElapsedSeconds": 41.1623025,
+      "PrivateBytes": 360718336,
+      "ManagedBytes": 31424168,
+      "Handles": 495,
+      "Gen2Collections": 2,
+      "DroppedDiagnostics": 0
+    },
+    {
+      "Iteration": 112,
+      "ElapsedSeconds": 45.8356946,
+      "PrivateBytes": 361324544,
+      "ManagedBytes": 50380296,
+      "Handles": 495,
+      "Gen2Collections": 2,
+      "DroppedDiagnostics": 0
+    },
+    {
+      "Iteration": 126,
+      "ElapsedSeconds": 50.9644017,
+      "PrivateBytes": 362065920,
+      "ManagedBytes": 68053472,
+      "Handles": 495,
+      "Gen2Collections": 2,
+      "DroppedDiagnostics": 0
+    },
+    {
+      "Iteration": 140,
+      "ElapsedSeconds": 55.5598889,
+      "PrivateBytes": 362065920,
+      "ManagedBytes": 39620432,
+      "Handles": 495,
+      "Gen2Collections": 2,
+      "DroppedDiagnostics": 0
+    },
+    {
+      "Iteration": 154,
+      "ElapsedSeconds": 61.5231691,
+      "PrivateBytes": 362254336,
+      "ManagedBytes": 58576552,
+      "Handles": 494,
+      "Gen2Collections": 2,
+      "DroppedDiagnostics": 0
+    },
+    {
+      "Iteration": 168,
+      "ElapsedSeconds": 66.4249524,
+      "PrivateBytes": 361365504,
+      "ManagedBytes": 76257696,
+      "Handles": 494,
+      "Gen2Collections": 2,
+      "DroppedDiagnostics": 0
+    },
+    {
+      "Iteration": 182,
+      "ElapsedSeconds": 70.9626162,
+      "PrivateBytes": 361996288,
+      "ManagedBytes": 46707328,
+      "Handles": 494,
+      "Gen2Collections": 2,
+      "DroppedDiagnostics": 0
+    },
+    {
+      "Iteration": 196,
+      "ElapsedSeconds": 77.3978489,
+      "PrivateBytes": 361713664,
+      "ManagedBytes": 65663408,
+      "Handles": 491,
+      "Gen2Collections": 2,
+      "DroppedDiagnostics": 0
+    },
+    {
+      "Iteration": 210,
+      "ElapsedSeconds": 81.6396192,
+      "PrivateBytes": 362049536,
+      "ManagedBytes": 32999160,
+      "Handles": 494,
+      "Gen2Collections": 2,
+      "DroppedDiagnostics": 0
+    },
+    {
+      "Iteration": 224,
+      "ElapsedSeconds": 86.1464831,
+      "PrivateBytes": 361984000,
+      "ManagedBytes": 53698032,
+      "Handles": 494,
+      "Gen2Collections": 2,
+      "DroppedDiagnostics": 0
+    },
+    {
+      "Iteration": 238,
+      "ElapsedSeconds": 90.3231041,
+      "PrivateBytes": 361422848,
+      "ManagedBytes": 72653912,
+      "Handles": 491,
+      "Gen2Collections": 2,
+      "DroppedDiagnostics": 0
+    },
+    {
+      "Iteration": 252,
+      "ElapsedSeconds": 94.6074601,
+      "PrivateBytes": 361574400,
+      "ManagedBytes": 39957808,
+      "Handles": 494,
+      "Gen2Collections": 2,
+      "DroppedDiagnostics": 0
+    },
+    {
+      "Iteration": 266,
+      "ElapsedSeconds": 98.8066295,
+      "PrivateBytes": 361574400,
+      "ManagedBytes": 60657160,
+      "Handles": 494,
+      "Gen2Collections": 2,
+      "DroppedDiagnostics": 0
+    },
+    {
+      "Iteration": 280,
+      "ElapsedSeconds": 103.0022304,
+      "PrivateBytes": 361586688,
+      "ManagedBytes": 29286600,
+      "Handles": 494,
+      "Gen2Collections": 2,
+      "DroppedDiagnostics": 0
+    },
+    {
+      "Iteration": 294,
+      "ElapsedSeconds": 107.2246343,
+      "PrivateBytes": 361586688,
+      "ManagedBytes": 46964568,
+      "Handles": 494,
+      "Gen2Collections": 2,
+      "DroppedDiagnostics": 0
+    },
+    {
+      "Iteration": 308,
+      "ElapsedSeconds": 112.6614742,
+      "PrivateBytes": 360665088,
+      "ManagedBytes": 67663632,
+      "Handles": 491,
+      "Gen2Collections": 2,
+      "DroppedDiagnostics": 0
+    },
+    {
+      "Iteration": 322,
+      "ElapsedSeconds": 117.1034775,
+      "PrivateBytes": 360923136,
+      "ManagedBytes": 36290144,
+      "Handles": 494,
+      "Gen2Collections": 2,
+      "DroppedDiagnostics": 0
+    },
+    {
+      "Iteration": 336,
+      "ElapsedSeconds": 121.2476393,
+      "PrivateBytes": 360869888,
+      "ManagedBytes": 53971504,
+      "Handles": 491,
+      "Gen2Collections": 2,
+      "DroppedDiagnostics": 0
+    },
+    {
+      "Iteration": 350,
+      "ElapsedSeconds": 125.3803467,
+      "PrivateBytes": 360919040,
+      "ManagedBytes": 74671104,
+      "Handles": 494,
+      "Gen2Collections": 2,
+      "DroppedDiagnostics": 0
+    },
+    {
+      "Iteration": 364,
+      "ElapsedSeconds": 129.4807163,
+      "PrivateBytes": 360919040,
+      "ManagedBytes": 43369408,
+      "Handles": 494,
+      "Gen2Collections": 2,
+      "DroppedDiagnostics": 0
+    },
+    {
+      "Iteration": 378,
+      "ElapsedSeconds": 133.6067881,
+      "PrivateBytes": 360923136,
+      "ManagedBytes": 61049176,
+      "Handles": 494,
+      "Gen2Collections": 2,
+      "DroppedDiagnostics": 0
+    },
+    {
+      "Iteration": 392,
+      "ElapsedSeconds": 137.7716907,
+      "PrivateBytes": 360775680,
+      "ManagedBytes": 31379976,
+      "Handles": 487,
+      "Gen2Collections": 2,
+      "DroppedDiagnostics": 0
+    },
+    {
+      "Iteration": 406,
+      "ElapsedSeconds": 141.9711598,
+      "PrivateBytes": 360804352,
+      "ManagedBytes": 50344208,
+      "Handles": 490,
+      "Gen2Collections": 2,
+      "DroppedDiagnostics": 0
+    },
+    {
+      "Iteration": 420,
+      "ElapsedSeconds": 146.9062327,
+      "PrivateBytes": 364171264,
+      "ManagedBytes": 68017408,
+      "Handles": 490,
+      "Gen2Collections": 2,
+      "DroppedDiagnostics": 0
+    },
+    {
+      "Iteration": 434,
+      "ElapsedSeconds": 151.5057603,
+      "PrivateBytes": 365215744,
+      "ManagedBytes": 38378784,
+      "Handles": 492,
+      "Gen2Collections": 2,
+      "DroppedDiagnostics": 0
+    },
+    {
+      "Iteration": 448,
+      "ElapsedSeconds": 155.7060788,
+      "PrivateBytes": 364949504,
+      "ManagedBytes": 57343048,
+      "Handles": 489,
+      "Gen2Collections": 2,
+      "DroppedDiagnostics": 0
+    },
+    {
+      "Iteration": 462,
+      "ElapsedSeconds": 159.9914636,
+      "PrivateBytes": 361783296,
+      "ManagedBytes": 75016224,
+      "Handles": 489,
+      "Gen2Collections": 2,
+      "DroppedDiagnostics": 0
+    },
+    {
+      "Iteration": 476,
+      "ElapsedSeconds": 164.1169459,
+      "PrivateBytes": 363360256,
+      "ManagedBytes": 45514368,
+      "Handles": 489,
+      "Gen2Collections": 2,
+      "DroppedDiagnostics": 0
+    },
+    {
+      "Iteration": 490,
+      "ElapsedSeconds": 168.2438625,
+      "PrivateBytes": 363601920,
+      "ManagedBytes": 64470536,
+      "Handles": 492,
+      "Gen2Collections": 2,
+      "DroppedDiagnostics": 0
+    },
+    {
+      "Iteration": 504,
+      "ElapsedSeconds": 172.552468,
+      "PrivateBytes": 363892736,
+      "ManagedBytes": 19405032,
+      "Handles": 492,
+      "Gen2Collections": 3,
+      "DroppedDiagnostics": 0
+    },
+    {
+      "Iteration": 518,
+      "ElapsedSeconds": 176.7355063,
+      "PrivateBytes": 363892736,
+      "ManagedBytes": 40104520,
+      "Handles": 492,
+      "Gen2Collections": 3,
+      "DroppedDiagnostics": 0
+    },
+    {
+      "Iteration": 532,
+      "ElapsedSeconds": 180.7963693,
+      "PrivateBytes": 363945984,
+      "ManagedBytes": 59060696,
+      "Handles": 495,
+      "Gen2Collections": 3,
+      "DroppedDiagnostics": 0
+    },
+    {
+      "Iteration": 546,
+      "ElapsedSeconds": 184.9171328,
+      "PrivateBytes": 362528768,
+      "ManagedBytes": 26647016,
+      "Handles": 495,
+      "Gen2Collections": 3,
+      "DroppedDiagnostics": 0
+    },
+    {
+      "Iteration": 560,
+      "ElapsedSeconds": 189.0146962,
+      "PrivateBytes": 362528768,
+      "ManagedBytes": 47346576,
+      "Handles": 495,
+      "Gen2Collections": 3,
+      "DroppedDiagnostics": 0
+    },
+    {
+      "Iteration": 574,
+      "ElapsedSeconds": 193.2127203,
+      "PrivateBytes": 363601920,
+      "ManagedBytes": 16019440,
+      "Handles": 489,
+      "Gen2Collections": 3,
+      "DroppedDiagnostics": 0
+    },
+    {
+      "Iteration": 588,
+      "ElapsedSeconds": 197.3218973,
+      "PrivateBytes": 361652224,
+      "ManagedBytes": 33695136,
+      "Handles": 489,
+      "Gen2Collections": 3,
+      "DroppedDiagnostics": 0
+    },
+    {
+      "Iteration": 602,
+      "ElapsedSeconds": 201.4546703,
+      "PrivateBytes": 361652224,
+      "ManagedBytes": 54394744,
+      "Handles": 489,
+      "Gen2Collections": 3,
+      "DroppedDiagnostics": 0
+    },
+    {
+      "Iteration": 616,
+      "ElapsedSeconds": 205.5668955,
+      "PrivateBytes": 361717760,
+      "ManagedBytes": 23077024,
+      "Handles": 489,
+      "Gen2Collections": 3,
+      "DroppedDiagnostics": 0
+    },
+    {
+      "Iteration": 630,
+      "ElapsedSeconds": 209.654397,
+      "PrivateBytes": 362033152,
+      "ManagedBytes": 40750208,
+      "Handles": 489,
+      "Gen2Collections": 3,
+      "DroppedDiagnostics": 0
+    },
+    {
+      "Iteration": 644,
+      "ElapsedSeconds": 213.8366586,
+      "PrivateBytes": 362033152,
+      "ManagedBytes": 61449776,
+      "Handles": 489,
+      "Gen2Collections": 3,
+      "DroppedDiagnostics": 0
+    },
+    {
+      "Iteration": 658,
+      "ElapsedSeconds": 218.0221827,
+      "PrivateBytes": 362098688,
+      "ManagedBytes": 30067664,
+      "Handles": 489,
+      "Gen2Collections": 3,
+      "DroppedDiagnostics": 0
+    },
+    {
+      "Iteration": 672,
+      "ElapsedSeconds": 222.1343201,
+      "PrivateBytes": 362098688,
+      "ManagedBytes": 47748688,
+      "Handles": 489,
+      "Gen2Collections": 3,
+      "DroppedDiagnostics": 0
+    },
+    {
+      "Iteration": 686,
+      "ElapsedSeconds": 226.3688285,
+      "PrivateBytes": 362340352,
+      "ManagedBytes": 18139768,
+      "Handles": 492,
+      "Gen2Collections": 3,
+      "DroppedDiagnostics": 0
+    },
+    {
+      "Iteration": 700,
+      "ElapsedSeconds": 230.4672943,
+      "PrivateBytes": 362741760,
+      "ManagedBytes": 37098576,
+      "Handles": 489,
+      "Gen2Collections": 3,
+      "DroppedDiagnostics": 0
+    }
+  ],
+  "Counters": {
+    "ModelInit": {
+      "Count": 1,
+      "TotalMs": 403.5641,
+      "AverageMs": 403.5641
+    },
+    "Screenshot": {
+      "Count": 0,
+      "TotalMs": 0,
+      "AverageMs": 0
+    },
+    "Decode": {
+      "Count": 707,
+      "TotalMs": 8665.0136,
+      "AverageMs": 12.256030551626592
+    },
+    "PageDetect": {
+      "Count": 202,
+      "TotalMs": 4238.322,
+      "AverageMs": 20.98179207920792
+    },
+    "Detect": {
+      "Count": 1717,
+      "TotalMs": 32420.448900000003,
+      "AverageMs": 18.88203197437391
+    },
+    "RecognizeLine": {
+      "Count": 20402,
+      "TotalMs": 176149.533,
+      "AverageMs": 8.633934565238702
+    },
+    "Parse": {
+      "Count": 707,
+      "TotalMs": 212455.75470000002,
+      "AverageMs": 300.50318910891093
+    },
+    "Evaluate": {
+      "Count": 0,
+      "TotalMs": 0,
+      "AverageMs": 0
+    },
+    "UiUpdate": {
+      "Count": 0,
+      "TotalMs": 0,
+      "AverageMs": 0
+    },
+    "Save": {
+      "Count": 52,
+      "TotalMs": 45.217200000000005,
+      "AverageMs": 0.8695615384615386
+    },
+    "NavWait": {
+      "Count": 0,
+      "TotalMs": 0,
+      "AverageMs": 0
+    },
+    "GcAllocatedBytes": 997060608,
+    "GcHeapBytes": 28488184,
+    "PrivateMemoryBytes": 186703872,
+    "HandleCount": 484,
+    "TotalProcessorSeconds": 2490.40625
+  },
+  "Failure": null,
+  "Note": "\u79BB\u7EBF\u5FAA\u73AF\u9A8C\u6536\uFF1B\u5185\u5B58/\u53E5\u67C4\u62A5\u544A\u7528\u4E8E\u5BA1\u67E5\u8D8B\u52BF\uFF0C\u4E0D\u4EE3\u8868\u5B9E\u673A\u957F\u65F6\u95F4\u8FD0\u884C\u6216\u786C\u6027\u6CC4\u6F0F\u5224\u5B9A\u3002"
+}

@@ -26,6 +26,7 @@ internal sealed class CustomDemandProfileDialog : Form
         ClientSize = new Size(620, 590);
         BackColor = E7Theme.Background;
         ForeColor = E7Theme.Text;
+        HandleCreated += (_, _) => E7Theme.ApplyCaption(this);
         Font = new Font("Microsoft YaHei UI", 9.5F);
         BuildInterface();
     }
@@ -54,8 +55,8 @@ internal sealed class CustomDemandProfileDialog : Form
             var isSelected = _existing?.Stats.Contains(stat, StringComparer.Ordinal) == true;
             var initial = isSelected ? (decimal)_existing!.Weights.GetValueOrDefault(stat, 1) : 1M;
             var selected = new AntdUI.Checkbox { Text = stat, Checked = isSelected, Dock = DockStyle.Fill, ForeColor = E7Theme.Text };
-            var slider = new AntdUI.Slider { MinValue = 1, MaxValue = 100, Value = (int)Math.Round(initial * 10), Dock = DockStyle.Fill, Enabled = isSelected, Fill = E7Theme.Gold, FillActive = E7Theme.Amber, TrackColor = E7Theme.Raised, ShowValue = false };
-            var weight = new AntdUI.InputNumber { Minimum = 0.1M, Maximum = 10M, Value = initial, Dock = DockStyle.Fill, Enabled = isSelected, Radius = 6, DecimalPlaces = 1, ColorScheme = AntdUI.TAMode.Dark, BackColor = E7Theme.Raised, ForeColor = E7Theme.Text, BorderColor = E7Theme.Gold };
+            var slider = new AntdUI.Slider { MinValue = 1, MaxValue = 100, Value = (int)Math.Round(initial * 10), Dock = DockStyle.Fill, Enabled = isSelected, Fill = E7Theme.AccentText, FillActive = E7Theme.Amber, TrackColor = E7Theme.Raised, ShowValue = false };
+            var weight = new AntdUI.InputNumber { Minimum = 0.1M, Maximum = 10M, Value = initial, Dock = DockStyle.Fill, Enabled = isSelected, Radius = 6, DecimalPlaces = 1, ColorScheme = AntdUI.TAMode.Auto, BackColor = E7Theme.Raised, ForeColor = E7Theme.Text, BorderColor = E7Theme.AccentText };
             var syncing = false;
             selected.CheckedChanged += (_, _) => { slider.Enabled = selected.Checked; weight.Enabled = selected.Checked; };
             slider.ValueChanged += (_, _) => { if (syncing) return; syncing = true; weight.Value = slider.Value / 10M; syncing = false; };

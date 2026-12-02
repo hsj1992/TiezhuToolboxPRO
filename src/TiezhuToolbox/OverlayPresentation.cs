@@ -12,15 +12,12 @@ public static class OverlayBrief
 {
     public static string ActionText(EnhanceAdviceResult result, int enhanceLevel)
     {
-        var text = result.Text ?? string.Empty;
-        if (text.Contains("可作过渡", StringComparison.Ordinal))
+        if (result.IsTransitional && result.Advice == EnhanceAdvice.Continue)
             return NextEnhance(enhanceLevel) is int transitional ? $"过渡强化 +{transitional}" : "过渡强化";
-        if (text.Contains("不转换", StringComparison.Ordinal))
-            return result.Advice == EnhanceAdvice.Reforge ? "建议重铸" : "建议保留";
-        if (text.Contains("转换", StringComparison.Ordinal) && result.Advice == EnhanceAdvice.Keep)
-            return "保留(转换)";
-        if (text.Contains("转换", StringComparison.Ordinal) && result.Advice == EnhanceAdvice.Reforge)
-            return "重铸(转换)";
+        if (result.Conversion == ConversionRequirement.Required && result.Advice == EnhanceAdvice.Keep)
+            return "转换达标后保留";
+        if (result.Conversion == ConversionRequirement.Required && result.Advice == EnhanceAdvice.Reforge)
+            return "重铸并转换后达标";
 
         return result.Advice switch
         {

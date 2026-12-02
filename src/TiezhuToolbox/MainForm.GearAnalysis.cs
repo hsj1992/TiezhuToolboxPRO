@@ -31,6 +31,7 @@ public partial class MainForm
     private AntdUI.Select _comboFilterLocation = null!;
     private AntdUI.Select _comboSort = null!;
     private AntdUI.Input _txtGearAnalysisSearch = null!;
+    private System.Windows.Forms.Timer? _gearAnalysisSearchTimer;
     private FlowLayoutPanel _gearAnalysisFilters = null!;
     private GearAnalysisGrid _gearAnalysisGrid = null!;
     private E7GearDetailCard _gearAnalysisDetail = null!;
@@ -39,6 +40,7 @@ public partial class MainForm
     private GearImportResult? _gearAnalysisImport;
     private GearBatchResult? _gearAnalysisResult;
     private List<GearAnalysisRow> _gearAnalysisView = new();
+    private GearAnalysisRow? _displayedGearAnalysisRow;
     private GearAdviceCategory? _gearAnalysisCategoryFilter;
     private CancellationTokenSource? _gearAnalysisCancellation;
     private int _gearAnalysisGeneration;
@@ -140,6 +142,9 @@ public partial class MainForm
         _btnGearAnalysisFromScan.Click += (_, _) => LoadGearAnalysisFromScan();
         _btnGearAnalysisStart = CreateAnalysisButton("开始分析", 2, false);
         _btnGearAnalysisStart.Type = AntdUI.TTypeMini.Primary;
+        _btnGearAnalysisStart.BackColor = null;
+        _btnGearAnalysisStart.ForeColor = null;
+        _btnGearAnalysisStart.BackHover = _btnGearAnalysisStart.BackActive = null;
         _btnGearAnalysisStart.Click += async (_, _) => await StartGearAnalysisAsync();
         _btnGearAnalysisCancel = CreateAnalysisButton("取消", 3, false);
         _btnGearAnalysisCancel.Enabled = false;
@@ -211,19 +216,32 @@ public partial class MainForm
         _txtGearAnalysisSearch = new AntdUI.Input
         {
             PlaceholderText = "搜索装备 ID",
-            Size = new Size(140, 28),
+            Size = new Size(120, 28),
             Radius = 6,
-            ColorScheme = AntdUI.TAMode.Dark, BackColor = E7Theme.Raised, ForeColor = E7Theme.Text,
-            BorderColor = E7Theme.Gold,
+            ColorScheme = AntdUI.TAMode.Auto, BackColor = E7Theme.Raised, ForeColor = E7Theme.Text,
+            BorderColor = E7Theme.InputBorder,
             Margin = new Padding(0, 2, 0, 0),
         };
-        _txtGearAnalysisSearch.TextChanged += (_, _) => ApplyGearAnalysisFilter();
+        _gearAnalysisSearchTimer = new System.Windows.Forms.Timer(components!) { Interval = 150 };
+        _gearAnalysisSearchTimer.Tick += (_, _) => ApplyGearAnalysisFilter();
+        _txtGearAnalysisSearch.TextChanged += (_, _) =>
+        {
+            if (_shutdownRequested || _suppressGearAnalysisFilter)
+                return;
+            _gearAnalysisSearchTimer.Stop();
+            _gearAnalysisSearchTimer.Start();
+        };
+        _txtGearAnalysisSearch.KeyDown += (_, e) =>
+        {
+            if (e.KeyCode == Keys.Enter && _gearAnalysisSearchTimer.Enabled)
+                ApplyGearAnalysisFilter();
+        };
         filters.Controls.Add(searchLabel);
         filters.Controls.Add(_txtGearAnalysisSearch);
         _btnGearAnalysisAdvanced = new AntdUI.Button
         {
-            Text = "高级筛选 ▾", Size = new Size(132, 30), Radius = 8,
-            Margin = new Padding(12, 2, 0, 0),
+            Text = "高级筛选 ▾", Size = new Size(112, 30), Radius = 6,
+            Margin = new Padding(8, 2, 0, 0),
         };
         StyleAnalysisButton(_btnGearAnalysisAdvanced);
         _btnGearAnalysisAdvanced.Click += (_, _) =>
@@ -232,6 +250,7 @@ public partial class MainForm
             RefreshAdvancedFilterCaption();
         };
         filters.Controls.Add(_btnGearAnalysisAdvanced);
+        filters.SetFlowBreak(_btnGearAnalysisAdvanced, true);
         _btnGearExportCsv = CreateGearActionButton("导出 CSV");
         _btnGearExportCsv.Click += (_, _) => ExportGearAnalysisCsv();
         _btnGearExportJson = CreateGearActionButton("导出 JSON");
@@ -276,7 +295,7 @@ public partial class MainForm
         _gearAnalysisGrid.CellValueNeeded += GearAnalysisGrid_CellValueNeeded;
         _gearAnalysisGrid.CellFormatting += GearAnalysisGrid_CellFormatting;
         _gearAnalysisGrid.CellClick += GearAnalysisGrid_CellClick;
-        _gearAnalysisGrid.SelectionChanged += (_, _) =>
+        _gearAnalysisGrid.CurrentCellChanged += (_, _) =>
         {
             if (!_bindingGearAnalysisGrid) ShowSelectedGearAnalysisDetail();
         };
@@ -284,7 +303,7 @@ public partial class MainForm
 
         _gearAnalysisDetail = new E7GearDetailCard();
         split.Panel2.Controls.Add(_gearAnalysisDetail);
-        split.Panel2.BackColor = E7Theme.Surface;
+        split.Panel2.BackColor = E7Theme.Background;
 
         host.Controls.Add(header, 0, 0);
         host.Controls.Add(stats, 0, 1);
@@ -351,9 +370,9 @@ public partial class MainForm
             Size = new Size(category == GearAdviceCategory.ConvertToKeep ? 128 : 100, 30),
             Radius = 15,
             BorderWidth = 1,
-            ColorScheme = AntdUI.TAMode.Dark,
+            ColorScheme = AntdUI.TAMode.Auto,
             DefaultBack = E7Theme.Raised,
-            DefaultBorderColor = E7Theme.Gold,
+            DefaultBorderColor = E7Theme.AccentText,
             Margin = new Padding(0, 0, 8, 0),
             Tag = category,
         };
@@ -390,10 +409,9 @@ public partial class MainForm
         {
             Text = caption,
             ForeColor = E7Theme.Muted,
-            AutoSize = false,
-            Size = new Size(Math.Max(32, caption.Length * 16), 28),
+            AutoSize = true,
             TextAlign = ContentAlignment.MiddleLeft,
-            Margin = new Padding(8, 4, 4, 0),
+            Margin = new Padding(8, 7, 4, 0),
         });
         var select = new AntdUI.Select
         {
@@ -401,8 +419,8 @@ public partial class MainForm
             ReadOnly = false,
             Size = new Size(width, 28),
             Radius = 6,
-            ColorScheme = AntdUI.TAMode.Dark, BackColor = E7Theme.Raised, ForeColor = E7Theme.Text,
-            BorderColor = Color.FromArgb(72, 65, 51), BorderHover = E7Theme.Gold, BorderActive = E7Theme.Gold,
+            ColorScheme = AntdUI.TAMode.Auto, BackColor = E7Theme.Raised, ForeColor = E7Theme.Text,
+            BorderColor = E7Theme.InputBorder, BorderHover = E7Theme.AccentText, BorderActive = E7Theme.AccentText,
             Margin = new Padding(0, 2, 0, 0),
         };
         select.Items.Add(FilterAllText);
@@ -562,8 +580,14 @@ public partial class MainForm
         try
         {
             var imported = await Task.Run(() => GearImportService.Import(textOrPath, sourceLabel, token), token);
+            token.ThrowIfCancellationRequested();
             if (!IsCurrentGearAnalysisJob(generation))
                 return;
+            if (analyze)
+            {
+                await RunGearAnalysisAsync(imported, generation, token);
+                return;
+            }
             _gearAnalysisImport = imported;
             _gearAnalysisResult = null;
             _gearWorkbench = null;
@@ -573,8 +597,6 @@ public partial class MainForm
             UpdateGearAnalysisSourceLabel();
             RefreshGearAnalysisOptionsLabel();
             SetGearAnalysisStale(false);
-            if (analyze)
-                await RunGearAnalysisAsync(imported, generation, token);
         }
         catch (OperationCanceledException)
         {
@@ -623,10 +645,10 @@ public partial class MainForm
     private async Task RunGearAnalysisAsync(GearImportResult imported, int generation, CancellationToken token)
     {
         var options = CaptureEvaluationOptions();
-        _lblGearAnalysisOptions.Text = "评价参数：" + options.Summary;
+        var evaluating = true;
         var progress = new Progress<(int Done, int Total)>(value =>
         {
-            if (!IsCurrentGearAnalysisJob(generation))
+            if (!evaluating || token.IsCancellationRequested || !IsCurrentGearAnalysisJob(generation))
                 return;
             _gearAnalysisProgress.Maximum = Math.Max(1, value.Total);
             _gearAnalysisProgress.Value = Math.Min(value.Done, _gearAnalysisProgress.Maximum);
@@ -636,10 +658,31 @@ public partial class MainForm
         try
         {
             var result = await Task.Run(() => GearBatchAnalyzer.Analyze(imported, options, progress, token), token);
+            token.ThrowIfCancellationRequested();
             if (!IsCurrentGearAnalysisJob(generation))
                 return;
+            evaluating = false;
+            _lblGearAnalysisProgress.Text = "正在保存装备快照…";
+            GearWorkbenchSession? workbench = null;
+            string? snapshotError = null;
+            try
+            {
+                workbench = await Task.Run(() => GearWorkbenchStore.Accept(result, GearWorkbenchStore.DefaultPath, token), token);
+                snapshotError = workbench.SaveError;
+            }
+            catch (Exception ex) when (ex is IOException or InvalidDataException or TimeoutException or UnauthorizedAccessException)
+            {
+                token.ThrowIfCancellationRequested();
+                snapshotError = ex.Message;
+            }
+            // 写入前的取消由存储层检查。快照提交后，列表和会话跟随同一次分析一起更新。
+            if (!IsCurrentGearAnalysisJob(generation))
+                return;
+            _gearAnalysisImport = imported;
             _gearAnalysisResult = result;
-            RememberGearWorkbench(result);
+            _gearWorkbench = workbench;
+            UpdateGearAnalysisSourceLabel();
+            RefreshGearAnalysisOptionsLabel();
             PopulateGearAnalysisFilters(result);
             ApplyGearAnalysisFilter();
             RefreshGearAnalysisCategoryCounts();
@@ -648,7 +691,11 @@ public partial class MainForm
             var diffText = diff is { HasBaseline: true }
                 ? $"，对比上次新增 {diff.Added.Count}、变动 {diff.Changed.Count}、消失 {diff.Removed.Count}"
                 : "";
-            UpdateStatus($"装备分析完成：{result.Rows.Count} 件，问题 {result.Import.ProblemCount}{diffText}");
+            _lblGearAnalysisProgress.Text = workbench?.ProgressLine(result)
+                ?? $"完成 {result.Rows.Count} 件 · 快照未保存";
+            UpdateStatus(snapshotError == null
+                ? $"装备分析完成：{result.Rows.Count} 件，问题 {result.Import.ProblemCount}{diffText}"
+                : $"装备分析完成：{result.Rows.Count} 件 · 快照未保存：{snapshotError}");
         }
         catch (OperationCanceledException)
         {
@@ -665,6 +712,10 @@ public partial class MainForm
                 UpdateStatus("装备分析失败：" + ex.Message);
                 _lblGearAnalysisProgress.Text = "失败";
             }
+        }
+        finally
+        {
+            evaluating = false;
         }
     }
 
@@ -701,7 +752,8 @@ public partial class MainForm
 
     private void ApplyGearAnalysisFilter()
     {
-        if (_suppressGearAnalysisFilter || _gearAnalysisGrid == null)
+        _gearAnalysisSearchTimer?.Stop();
+        if (_shutdownRequested || _suppressGearAnalysisFilter || _gearAnalysisGrid == null)
             return;
         var rows = _gearAnalysisResult?.Rows ?? Array.Empty<GearAnalysisRow>();
         IEnumerable<GearAnalysisRow> query = rows;
@@ -760,8 +812,13 @@ public partial class MainForm
             "装备 ID" => query.OrderBy(row => row.Item.IngameId, StringComparer.Ordinal),
             _ => query.OrderByDescending(row => row.ActualScore).ThenBy(row => row.Item.IngameId, StringComparer.Ordinal),
         };
-        _gearAnalysisView = query.ToList();
-        BindGearAnalysisGrid();
+        var view = query.ToList();
+        if (!_gearAnalysisView.SequenceEqual(view))
+        {
+            var selected = GetSelectedGearAnalysisRow();
+            _gearAnalysisView = view;
+            BindGearAnalysisGrid(selected);
+        }
         RefreshAdvancedFilterCaption();
     }
 
@@ -776,19 +833,23 @@ public partial class MainForm
         return rows.Where(row => selector(row) == selected);
     }
 
-    private void BindGearAnalysisGrid()
+    private void BindGearAnalysisGrid(GearAnalysisRow? selected = null)
     {
         _bindingGearAnalysisGrid = true;
         try
         {
-        _gearAnalysisGrid.RowCount = 0;
-        _gearAnalysisGrid.RowCount = _gearAnalysisView.Count;
-        _gearAnalysisGrid.Invalidate();
-        if (_gearAnalysisView.Count > 0)
-        {
-            _gearAnalysisGrid.CurrentCell = _gearAnalysisGrid.Rows[0].Cells[0];
-            _gearAnalysisGrid.Rows[0].Selected = true;
-        }
+            _gearAnalysisGrid.ScrollBars = _gearAnalysisView.Count == 0 ? ScrollBars.None : ScrollBars.Both;
+            if (_gearAnalysisGrid.RowCount != _gearAnalysisView.Count)
+                _gearAnalysisGrid.RowCount = _gearAnalysisView.Count;
+
+            if (_gearAnalysisView.Count != 0)
+            {
+                var index = selected == null ? 0 : Math.Max(0, _gearAnalysisView.IndexOf(selected));
+                if (_gearAnalysisGrid.CurrentCell?.RowIndex != index)
+                    _gearAnalysisGrid.CurrentCell = _gearAnalysisGrid.Rows[index].Cells[0];
+                _gearAnalysisGrid.Rows[index].Selected = true;
+            }
+            _gearAnalysisGrid.Invalidate();
         }
         finally { _bindingGearAnalysisGrid = false; }
         ShowSelectedGearAnalysisDetail();
@@ -812,11 +873,24 @@ public partial class MainForm
         }
     }
 
-    private void ShowSelectedGearAnalysisDetail()
+    private GearAnalysisRow? GetSelectedGearAnalysisRow()
     {
-        var generation = Interlocked.Increment(ref _gearAnalysisDetailGeneration);
         var index = _gearAnalysisGrid.CurrentCell?.RowIndex ?? -1;
-        if (index < 0 || index >= _gearAnalysisView.Count)
+        return index >= 0 && index < _gearAnalysisView.Count ? _gearAnalysisView[index] : null;
+    }
+
+    private void ShowSelectedGearAnalysisDetail(bool refreshMark = false)
+    {
+        var row = GetSelectedGearAnalysisRow();
+        var selectionChanged = !ReferenceEquals(row, _displayedGearAnalysisRow);
+        if (row != null && !selectionChanged && !refreshMark)
+            return;
+
+        _displayedGearAnalysisRow = row;
+        var generation = selectionChanged
+            ? Interlocked.Increment(ref _gearAnalysisDetailGeneration)
+            : _gearAnalysisDetailGeneration;
+        if (row == null)
         {
             _gearAnalysisDetail.ShowEmpty(_gearAnalysisView.Count == 0
                 ? "选中列表中的一件装备后，显示原始属性和评价依据。转换模拟数值不会当作当前属性。"
@@ -824,7 +898,6 @@ public partial class MainForm
             return;
         }
 
-        var row = _gearAnalysisView[index];
         var info = row.Info;
         var evaluation = row.Evaluation;
         var lines = new List<string>
@@ -895,11 +968,12 @@ public partial class MainForm
         var set = DemandDatabase.Instance.FindSet(info.SetName);
         var iconPath = set == null ? null : DemandDatabase.GetSetIconPath(set.Code);
         var icon = set != null && iconPath != null ? GetCachedSetIcon(set.Code, iconPath) : null;
-        _gearAnalysisDetail.SetEquipment(row, icon, string.Join(Environment.NewLine, lines));
-        LoadGearAnalysisHeroes(row, evaluation, generation);
+        _gearAnalysisDetail.SetEquipment(row, icon, string.Join(Environment.NewLine, lines), resetHeroes: selectionChanged);
+        if (selectionChanged)
+            LoadGearAnalysisHeroes(evaluation, generation);
     }
 
-    private void LoadGearAnalysisHeroes(GearAnalysisRow row, EquipmentEvaluationResult? evaluation, int generation)
+    private void LoadGearAnalysisHeroes(EquipmentEvaluationResult? evaluation, int generation)
     {
         if (evaluation == null || _gearAnalysisResult == null)
         {
@@ -973,6 +1047,7 @@ public partial class MainForm
 
     private void RequestGearAnalysisShutdown()
     {
+        _gearAnalysisSearchTimer?.Stop();
         _gearAnalysisCancellation?.Cancel();
         Interlocked.Increment(ref _gearAnalysisGeneration);
         Interlocked.Increment(ref _gearAnalysisDetailGeneration);

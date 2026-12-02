@@ -6,6 +6,16 @@ namespace TiezhuToolbox.Modules.GearScan;
 
 public sealed record PanelLine(string Name, string Value, string Gap);
 
+/// <summary>未套用显示文案的当前装备面板，攻血防速已按游戏向下取整。</summary>
+public sealed record HeroPanelValues(int Attack, int Health, int Defense, int Speed,
+    double Crit, double CritDamage, double Effectiveness, double Resistance);
+
+internal readonly record struct HeroTargetVector(double Health, double Defense, double Speed, double Crit)
+{
+    public static HeroTargetVector operator +(HeroTargetVector a, HeroTargetVector b)
+        => new(a.Health + b.Health, a.Defense + b.Defense, a.Speed + b.Speed, a.Crit + b.Crit);
+}
+
 /// <summary>
 /// 用 60 级满觉白值和当前六件的主副属性估算面板。
 /// 套装只加游戏里的百分比：攻击四件 35%，速度四件 25%，破灭四件暴伤 40，暴击两件 12，
@@ -18,9 +28,10 @@ public static class HeroPanelEstimator
         string? heroCode,
         IReadOnlyList<EquipmentInfo> pieces,
         bool critIsDesired,
-        bool speedIsDesired)
+        bool speedIsDesired,
+        HeroPanelTargets? targets = null)
     {
-        var lines = Estimate(heroCode, pieces, critIsDesired, speedIsDesired);
+        var lines = Estimate(heroCode, pieces, critIsDesired, speedIsDesired, targets);
         var builder = new StringBuilder();
         builder.AppendLine("预估面板（当前词条，不含神器、印象、专属）");
         foreach (var line in lines)
@@ -32,30 +43,12 @@ public static class HeroPanelEstimator
         string? heroCode,
         IReadOnlyList<EquipmentInfo> pieces,
         bool critIsDesired,
-        bool speedIsDesired)
+        bool speedIsDesired,
+        HeroPanelTargets? targets = null)
     {
-        var totals = new Totals();
-        var setCounts = new Dictionary<string, int>(StringComparer.Ordinal);
-        foreach (var info in pieces)
-        {
-            if (!string.IsNullOrWhiteSpace(info.SetName))
-                setCounts[info.SetName] = setCounts.GetValueOrDefault(info.SetName) + 1;
-            AddStat(info.MainStatName, info.MainStatValue, totals);
-            foreach (var sub in info.SubStats)
-                AddStat(sub.Name, sub.Value, totals);
-        }
-
-        totals.AtkPct += 35 * FullSets(setCounts, "攻击套装", 4);
-        totals.HpPct += 15 * PairSets(setCounts, "生命值套装");
-        totals.DefPct += 15 * PairSets(setCounts, "防御套装");
+        var (totals, setCounts) = Collect(pieces);
         var torrentPairs = PairSets(setCounts, "激流套装");
-        totals.HpPct -= 10 * torrentPairs;
         var speedSets = FullSets(setCounts, "速度套装", 4);
-        totals.Crit += 12 * PairSets(setCounts, "暴击套装");
-        totals.Cdmg += 40 * FullSets(setCounts, "破灭套装", 4);
-        totals.Eff += 20 * PairSets(setCounts, "命中套装");
-        totals.Res += 20 * PairSets(setCounts, "抵抗套装");
-
         var white = HeroBaseStats.Find(heroCode);
         if (white == null)
         {
@@ -72,23 +65,124 @@ public static class HeroPanelEstimator
             ];
         }
 
+        var values = Calculate(white, totals, speedSets);
+        return
+        [
+            new("攻击", values.Attack.ToString(CultureInfo.InvariantCulture), $"白值 {white.Attack}"),
+            new("生命", values.Health.ToString(CultureInfo.InvariantCulture), TargetGap(targets?.MinimumHealth, values.Health, "", HealthGap(white.Health, torrentPairs))),
+            new("防御", values.Defense.ToString(CultureInfo.InvariantCulture), TargetGap(targets?.MinimumDefense, values.Defense, "", $"白值 {white.Defense}")),
+            new("速度", values.Speed.ToString(CultureInfo.InvariantCulture), targets == null ? SpeedGap(speedIsDesired, values.Speed)
+                : TargetGap(targets.MinimumSpeed, values.Speed, "", $"白值 {white.Speed}")),
+            new("暴击", $"{values.Crit:0.#}%", targets == null ? CritGap(values.Crit, critIsDesired, hasBase: true)
+                : TargetGap(targets.MinimumCrit, values.Crit, "%", values.Crit > 100 ? $"超过 100%，溢出 {values.Crit - 100:0.#}%" : $"白值 {white.Crit}%")),
+            new("暴伤", $"{values.CritDamage:0.#}%", CritDamageGap(values.CritDamage, hasBase: true, white.CritDamage)),
+            new("命中", $"{values.Effectiveness:0.#}%", "白值按 0% 计，已加上词条和命中套"),
+            new("抗性", $"{values.Resistance:0.#}%", "白值按 0% 计，已加上词条和抵抗套"),
+        ];
+    }
+
+    private static string TargetGap(double? target, double value, string unit, string note)
+        => target is > 0 ? $"目标 {target:0.#}{unit}，"
+            + (value + 1e-9 >= target ? "已达标" : $"还差 {target - value:0.#}{unit}") + "；" + note : note;
+
+    public static HeroPanelValues? EstimateValues(string? heroCode, IReadOnlyList<EquipmentInfo> pieces)
+        => HeroBaseStats.Find(heroCode) is { } white ? EstimateValues(white, pieces) : null;
+
+    internal static HeroPanelValues EstimateValues(HeroWhiteStat white, IReadOnlyList<EquipmentInfo> pieces)
+    {
+        var (totals, sets) = Collect(pieces);
+        return Calculate(white, totals, FullSets(sets, "速度套装", 4));
+    }
+
+    internal static PreparedPiece Prepare(EquipmentInfo piece)
+    {
+        var stats = new PanelStat[piece.SubStats.Count + 1];
+        stats[0] = ParseStat(piece.MainStatName, piece.MainStatValue);
+        for (var index = 0; index < piece.SubStats.Count; index++)
+        {
+            var stat = piece.SubStats[index];
+            stats[index + 1] = ParseStat(stat.Name, stat.Value);
+        }
+        return new PreparedPiece(piece.SetName, stats);
+    }
+
+    internal static HeroPanelValues EstimatePreparedValues(HeroWhiteStat white, ReadOnlySpan<PreparedPiece> pieces)
+    {
+        var totals = new Totals();
+        var setCounts = new Dictionary<string, int>(StringComparer.Ordinal);
+        // 按原有部位遍历顺序逐条相加，保留临界取整及暴击溢出比较。
+        foreach (var piece in pieces)
+        {
+            CountSet(setCounts, piece.SetName);
+            foreach (var stat in piece.Stats)
+                AddStat(stat, totals);
+        }
+        AddSetBonuses(totals, setCounts);
+        return Calculate(white, totals, FullSets(setCounts, "速度套装", 4));
+    }
+
+    private static (Totals Totals, Dictionary<string, int> Sets) Collect(IReadOnlyList<EquipmentInfo> pieces)
+    {
+        var totals = new Totals();
+        var setCounts = new Dictionary<string, int>(StringComparer.Ordinal);
+        foreach (var info in pieces)
+        {
+            CountSet(setCounts, info.SetName);
+            AddStat(ParseStat(info.MainStatName, info.MainStatValue), totals);
+            foreach (var sub in info.SubStats)
+                AddStat(ParseStat(sub.Name, sub.Value), totals);
+        }
+
+        AddSetBonuses(totals, setCounts);
+        return (totals, setCounts);
+    }
+
+    private static void CountSet(Dictionary<string, int> counts, string name)
+    {
+        if (!string.IsNullOrWhiteSpace(name))
+            counts[name] = counts.GetValueOrDefault(name) + 1;
+    }
+
+    private static void AddSetBonuses(Totals totals, IReadOnlyDictionary<string, int> setCounts)
+    {
+        totals.AtkPct += 35 * FullSets(setCounts, "攻击套装", 4);
+        totals.HpPct += 15 * PairSets(setCounts, "生命值套装");
+        totals.DefPct += 15 * PairSets(setCounts, "防御套装");
+        var torrentPairs = PairSets(setCounts, "激流套装");
+        totals.HpPct -= 10 * torrentPairs;
+        totals.Crit += 12 * PairSets(setCounts, "暴击套装");
+        totals.Cdmg += 40 * FullSets(setCounts, "破灭套装", 4);
+        totals.Eff += 20 * PairSets(setCounts, "命中套装");
+        totals.Res += 20 * PairSets(setCounts, "抵抗套装");
+
+    }
+
+    private static HeroPanelValues Calculate(HeroWhiteStat white, Totals totals, int speedSets)
+    {
         var attack = (int)Math.Floor(white.Attack * (1 + totals.AtkPct / 100d) + totals.FlatAtk);
         var health = (int)Math.Floor(white.Health * (1 + totals.HpPct / 100d) + totals.FlatHp);
         var defense = (int)Math.Floor(white.Defense * (1 + totals.DefPct / 100d) + totals.FlatDef);
         var speed = (int)Math.Floor(white.Speed * (1 + 0.25 * speedSets) + totals.FlatSpd);
         var critTotal = white.Crit + totals.Crit;
         var cdmgTotal = white.CritDamage + totals.Cdmg;
-        return
-        [
-            new("攻击", attack.ToString(CultureInfo.InvariantCulture), $"白值 {white.Attack}"),
-            new("生命", health.ToString(CultureInfo.InvariantCulture), HealthGap(white.Health, torrentPairs)),
-            new("防御", defense.ToString(CultureInfo.InvariantCulture), $"白值 {white.Defense}"),
-            new("速度", speed.ToString(CultureInfo.InvariantCulture), SpeedGap(speedIsDesired, speed)),
-            new("暴击", $"{critTotal:0.#}%", CritGap(critTotal, critIsDesired, hasBase: true)),
-            new("暴伤", $"{cdmgTotal:0.#}%", CritDamageGap(cdmgTotal, hasBase: true, white.CritDamage)),
-            new("命中", $"{totals.Eff:0.#}%", "白值按 0% 计，已加上词条和命中套"),
-            new("抗性", $"{totals.Res:0.#}%", "白值按 0% 计，已加上词条和抵抗套"),
-        ];
+        return new(attack, health, defense, speed, critTotal, cdmgTotal, totals.Eff, totals.Res);
+    }
+
+    internal static HeroTargetVector TargetContribution(HeroWhiteStat white, PreparedPiece piece)
+    {
+        var totals = new Totals();
+        foreach (var stat in piece.Stats)
+            AddStat(stat, totals);
+        return new(white.Health * totals.HpPct / 100 + totals.FlatHp,
+            white.Defense * totals.DefPct / 100 + totals.FlatDef, totals.FlatSpd, totals.Crit);
+    }
+
+    internal static HeroTargetVector TargetSetBonus(HeroWhiteStat white, IReadOnlyDictionary<string, int> counts)
+    {
+        var totals = new Totals();
+        AddSetBonuses(totals, counts);
+        return new(white.Health * totals.HpPct / 100, white.Defense * totals.DefPct / 100,
+            white.Speed * .25 * FullSets(counts, "速度套装", 4), totals.Crit);
     }
 
     private sealed class Totals
@@ -150,23 +244,48 @@ public static class HeroPanelEstimator
     private static int PairSets(IReadOnlyDictionary<string, int> counts, string name)
         => counts.GetValueOrDefault(name) / 2;
 
-    private static void AddStat(string name, string raw, Totals totals)
+    internal sealed record PreparedPiece(string SetName, PanelStat[] Stats);
+    internal readonly record struct PanelStat(PanelStatKind Kind, double Value);
+    internal enum PanelStatKind
+    {
+        Unknown, AttackPercent, AttackFlat, HealthPercent, HealthFlat, DefensePercent, DefenseFlat,
+        Speed, Crit, CritDamage, Effectiveness, Resistance,
+    }
+
+    private static PanelStat ParseStat(string name, string raw)
     {
         if (!TryParse(raw, out var value, out var percent))
-            return;
-        switch (name)
+            return default;
+        var kind = name switch
         {
-            case "攻击力" when percent: totals.AtkPct += value; break;
-            case "攻击力": totals.FlatAtk += value; break;
-            case "生命值" when percent: totals.HpPct += value; break;
-            case "生命值": totals.FlatHp += value; break;
-            case "防御力" when percent: totals.DefPct += value; break;
-            case "防御力": totals.FlatDef += value; break;
-            case "速度": totals.FlatSpd += value; break;
-            case "暴击率": totals.Crit += value; break;
-            case "暴击伤害": totals.Cdmg += value; break;
-            case "效果命中": totals.Eff += value; break;
-            case "效果抗性": totals.Res += value; break;
+            "攻击力" => percent ? PanelStatKind.AttackPercent : PanelStatKind.AttackFlat,
+            "生命值" => percent ? PanelStatKind.HealthPercent : PanelStatKind.HealthFlat,
+            "防御力" => percent ? PanelStatKind.DefensePercent : PanelStatKind.DefenseFlat,
+            "速度" => PanelStatKind.Speed,
+            "暴击率" => PanelStatKind.Crit,
+            "暴击伤害" => PanelStatKind.CritDamage,
+            "效果命中" => PanelStatKind.Effectiveness,
+            "效果抗性" => PanelStatKind.Resistance,
+            _ => PanelStatKind.Unknown,
+        };
+        return new PanelStat(kind, value);
+    }
+
+    private static void AddStat(PanelStat stat, Totals totals)
+    {
+        switch (stat.Kind)
+        {
+            case PanelStatKind.AttackPercent: totals.AtkPct += stat.Value; break;
+            case PanelStatKind.AttackFlat: totals.FlatAtk += stat.Value; break;
+            case PanelStatKind.HealthPercent: totals.HpPct += stat.Value; break;
+            case PanelStatKind.HealthFlat: totals.FlatHp += stat.Value; break;
+            case PanelStatKind.DefensePercent: totals.DefPct += stat.Value; break;
+            case PanelStatKind.DefenseFlat: totals.FlatDef += stat.Value; break;
+            case PanelStatKind.Speed: totals.FlatSpd += stat.Value; break;
+            case PanelStatKind.Crit: totals.Crit += stat.Value; break;
+            case PanelStatKind.CritDamage: totals.Cdmg += stat.Value; break;
+            case PanelStatKind.Effectiveness: totals.Eff += stat.Value; break;
+            case PanelStatKind.Resistance: totals.Res += stat.Value; break;
         }
     }
 

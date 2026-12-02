@@ -97,6 +97,53 @@ public class EquipmentValidatorTests
         Assert.Contains("不能按 0 处理", parsed.Summary);
     }
 
+    [Fact]
+    public void Legendary_speed_accepts_one_max_roll_of_five()
+    {
+        var rolled = Epic(
+            new SubStat { Name = "速度", Value = "9", RollCount = 1, EnhanceValue = "+5" },
+            new SubStat { Name = "效果抗性", Value = "8%", RollCount = 1, EnhanceValue = "+4%" },
+            new SubStat { Name = "效果命中", Value = "12%", RollCount = 1, EnhanceValue = "+6%" },
+            new SubStat { Name = "生命值", Value = "169" });
+        rolled.EnhanceLevel = 9;
+        rolled.MainStatValue = "300";
+        var accepted = EquipmentValidator.Validate(rolled);
+        Assert.Equal(EquipmentValidationStatus.Valid, accepted.Status);
+        Assert.True(accepted.AllowsAutomaticAction);
+
+        var singleFive = Epic(
+            new SubStat { Name = "速度", Value = "5" },
+            new SubStat { Name = "暴击率", Value = "5%" },
+            new SubStat { Name = "暴击伤害", Value = "7%" },
+            new SubStat { Name = "攻击力", Value = "8%" });
+        Assert.Equal(EquipmentValidationStatus.Valid, EquipmentValidator.Validate(singleFive).Status);
+
+        var six = Epic(
+            new SubStat { Name = "速度", Value = "6" },
+            new SubStat { Name = "暴击率", Value = "5%" },
+            new SubStat { Name = "暴击伤害", Value = "7%" },
+            new SubStat { Name = "攻击力", Value = "8%" });
+        Assert.Contains("速度", EquipmentValidator.Validate(six).Summary);
+
+        var heroic = new EquipmentInfo
+        {
+            Level = 85,
+            EnhanceLevel = 0,
+            Quality = "英雄武器",
+            MainStatName = "攻击力",
+            MainStatValue = "100",
+            SubStats =
+            [
+                new SubStat { Name = "速度", Value = "5" },
+                new SubStat { Name = "暴击率", Value = "5%" },
+                new SubStat { Name = "暴击伤害", Value = "7%" },
+            ],
+        };
+        var heroicResult = EquipmentValidator.Validate(heroic);
+        Assert.Equal(EquipmentValidationStatus.NeedsReview, heroicResult.Status);
+        Assert.Contains("速度", heroicResult.Summary);
+    }
+
     private static EquipmentInfo Epic(params SubStat[] subs) => new()
     {
         Level = 85,
@@ -142,6 +189,27 @@ public class ContinuousFrameGateTests
     }
 
     [Fact]
+    public void Entry_fingerprint_can_be_committed_after_a_miss_and_used_to_skip_the_next_frame()
+    {
+        using var before = Blank();
+        using var changed = Blank();
+        changed.Set(200, 80, new Vec3b(255, 255, 255));
+        var gate = new ContinuousFrameGate();
+        var now = DateTime.UnixEpoch;
+        var info = new EquipmentInfo { Level = 85 };
+        gate.Remember(before, "device", info, validated: true, now);
+
+        var key = ContinuousFrameGate.Fingerprint(changed, out var panel);
+        Assert.False(gate.TrySkip(changed, "device", now.AddSeconds(1), key, panel));
+        gate.Commit(key, panel, changed.Width, changed.Height, "device", info, true, now.AddSeconds(1));
+        Assert.True(gate.TrySkip(changed, "device", now.AddSeconds(2), key, panel));
+        Assert.False(gate.TrySkip(changed, "other", now.AddSeconds(2), key, panel));
+        Assert.False(gate.TrySkip(changed, "device", now, key, panel));
+        Assert.False(gate.TrySkip(changed, "device", now.AddSeconds(6), key, panel));
+        Assert.Equal(1, gate.ConsecutiveSkips);
+    }
+
+    [Fact]
     public void Unvalidated_result_and_size_change_fall_back_to_full_recognition()
     {
         using var frame = Blank();
@@ -155,6 +223,31 @@ public class ContinuousFrameGateTests
         Assert.False(gate.TryReuse(resized, "device", now, out _));
         gate.Invalidate();
         Assert.False(gate.TryReuse(frame, "device", now, out _));
+    }
+
+    [Fact]
+    public void Cached_evidence_and_fingerprint_are_isolated_and_review_cannot_be_bypassed()
+    {
+        using var frame = Blank();
+        var gate = new ContinuousFrameGate();
+        var now = DateTime.UtcNow;
+        var info = new EquipmentInfo { Level = 85 };
+        var evidence = new OcrFieldEvidence("等级", "85", "数字条", "85", default, .99f, .98f, null,
+            OcrFieldReviewState.Confirmed);
+        info.OcrEvidence.Add(evidence);
+        var fingerprint = ContinuousFrameGate.Fingerprint(frame)!;
+        gate.Commit(fingerprint, ImagePreprocessor.GetEquipmentPanelRect(frame), frame.Width, frame.Height, "device", info, true, now);
+        Array.Clear(fingerprint);
+        info.OcrEvidence.Clear();
+        Assert.True(gate.TryReuse(frame, "device", now.AddSeconds(1), out var cached));
+        Assert.Equal(evidence, Assert.Single(cached!.OcrEvidence));
+        cached.OcrEvidence.Clear();
+        Assert.True(gate.TryReuse(frame, "device", now.AddSeconds(2), out var again));
+        Assert.Single(again!.OcrEvidence);
+        Assert.False(gate.TryReuse(frame, "device", now.AddSeconds(-1), out _));
+        info.OcrEvidence.Add(evidence with { ReviewState = OcrFieldReviewState.NeedsReview });
+        gate.Remember(frame, "device", info, validated: true, now);
+        Assert.False(gate.TryReuse(frame, "device", now.AddSeconds(1), out _));
     }
 
     private static Mat Blank() => new(720, 1280, MatType.CV_8UC3, Scalar.All(0));

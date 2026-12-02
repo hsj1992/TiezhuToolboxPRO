@@ -28,7 +28,6 @@ internal sealed class E7GearDetailCard : UserControl
     internal E7GearDetailCard()
     {
         Dock = DockStyle.Fill;
-        AutoScroll = true;
         DoubleBuffered = true;
         BackColor = E7Theme.Surface;
         ForeColor = E7Theme.Text;
@@ -40,6 +39,7 @@ internal sealed class E7GearDetailCard : UserControl
         };
         _content = new TableLayoutPanel
         {
+            Name = "gearDetailContent",
             Dock = DockStyle.Top, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink,
             ColumnCount = 1, Margin = Padding.Empty, Padding = Padding.Empty,
         };
@@ -51,7 +51,7 @@ internal sealed class E7GearDetailCard : UserControl
             Name = "gearDetailSet", AutoSize = true, WrapContents = false, Margin = Padding.Empty,
         };
         _setIcon = new PictureBox { Size = new Size(24, 24), SizeMode = PictureBoxSizeMode.Zoom, Margin = new Padding(0, 0, 6, 0) };
-        _setName = new Label { AutoSize = true, ForeColor = E7Theme.Gold, Margin = new Padding(0, 2, 0, 0) };
+        _setName = new Label { AutoSize = true, ForeColor = E7Theme.AccentText, Margin = new Padding(0, 2, 0, 0) };
         setRow.Controls.AddRange([_setIcon, _setName]);
         AddRow(setRow);
         _identity = AddLabel("gearDetailIdentity", E7Theme.Muted);
@@ -66,13 +66,13 @@ internal sealed class E7GearDetailCard : UserControl
         };
         AddRow(_stats);
         _advice = AddLabel("gearDetailAdvice", E7Theme.Green);
-        _simulation = AddLabel("gearDetailSimulation", E7Theme.Gold);
+        _simulation = AddLabel("gearDetailSimulation", E7Theme.AccentText);
         _best = AddLabel("gearDetailBestUse", E7Theme.Amber);
         _diagnostics = AddLabel("gearDetailDiagnostics", E7Theme.Red);
         _expand = new LinkLabel
         {
-            AutoSize = true, Text = "展开评价依据", LinkColor = E7Theme.Gold,
-            ActiveLinkColor = E7Theme.Amber, VisitedLinkColor = E7Theme.Gold,
+            AutoSize = true, Text = "展开评价依据", LinkColor = E7Theme.AccentText,
+            ActiveLinkColor = E7Theme.Amber, VisitedLinkColor = E7Theme.AccentText,
             Margin = new Padding(0, 6, 0, 6),
         };
         AddRow(_expand);
@@ -89,8 +89,14 @@ internal sealed class E7GearDetailCard : UserControl
             WrapContents = false, Margin = Padding.Empty,
         };
         AddRow(_heroes);
-        Controls.Add(_content);
-        Controls.Add(_empty);
+        var viewport = new AntdUI.Panel
+        {
+            Dock = DockStyle.Fill, Radius = 0, AutoScroll = true,
+            Back = E7Theme.Surface, BackColor = E7Theme.Surface,
+        };
+        viewport.Controls.Add(_content);
+        viewport.Controls.Add(_empty);
+        Controls.Add(viewport);
         _content.SizeChanged += (_, _) => FitText();
         ShowEmpty(_empty.Text);
     }
@@ -120,7 +126,7 @@ internal sealed class E7GearDetailCard : UserControl
         AccessibleDescription = message;
     }
 
-    internal void SetEquipment(GearAnalysisRow row, Image? setIcon, string explanation)
+    internal void SetEquipment(GearAnalysisRow row, Image? setIcon, string explanation, bool resetHeroes)
     {
         SuspendLayout();
         _content.SuspendLayout();
@@ -128,11 +134,11 @@ internal sealed class E7GearDetailCard : UserControl
         {
             var info = row.Info;
             var evaluation = row.Evaluation;
-            AutoScrollPosition = Point.Empty;
+            if (_content.Parent is ScrollableControl viewport) viewport.AutoScrollPosition = Point.Empty;
             _empty.Visible = false;
             _content.Visible = true;
             _title.Text = $"{info.Quality}  +{info.EnhanceLevel} · {info.Level}级";
-            _title.ForeColor = info.Quality.Contains("传说") ? E7Theme.Red : E7Theme.Purple;
+            _title.ForeColor = info.Quality.Contains("传说") ? E7Theme.Legendary : E7Theme.Purple;
             _identity.Text = $"ID {row.Item.IngameId}";
             _setName.Text = info.SetName;
             _setIcon.Image = setIcon;
@@ -168,8 +174,11 @@ internal sealed class E7GearDetailCard : UserControl
             _expand.Text = "展开评价依据";
             Text = explanation;
             AccessibleDescription = explanation;
-            ClearHeroes();
-            _heroes.Controls.Add(new Label { Text = "正在加载适配英雄…", AutoSize = true, ForeColor = E7Theme.Muted });
+            if (resetHeroes)
+            {
+                ClearHeroes();
+                _heroes.Controls.Add(new Label { Text = "正在加载适配英雄…", AutoSize = true, ForeColor = E7Theme.Muted });
+            }
             FitText(force: true);
         }
         finally { _content.ResumeLayout(true); ResumeLayout(true); }
@@ -186,7 +195,7 @@ internal sealed class E7GearDetailCard : UserControl
                 _heroes.Controls.Add(new Label
                 {
                     Text = $"{profile.ProfileName} · {profile.Score:0.#}%", AutoSize = true,
-                    ForeColor = E7Theme.Gold, Margin = new Padding(0, 10, 0, 4),
+                    ForeColor = E7Theme.AccentText, Margin = new Padding(0, 10, 0, 4),
                 });
                 foreach (var hero in profile.Heroes.Take(8)) _heroes.Controls.Add(createRow(hero));
             }
@@ -227,9 +236,6 @@ internal sealed class E7GearDetailCard : UserControl
         }
     }
 
-    protected override void OnPaint(PaintEventArgs e)
-    {
-        base.OnPaint(e);
-        E7Theme.DrawFrame(e.Graphics, ClientRectangle, DeviceDpi / 96F);
-    }
+    protected override void OnPaintBackground(PaintEventArgs e)
+        => E7Theme.DrawCard(this, e.Graphics, BackColor, E7Theme.Border, 10);
 }

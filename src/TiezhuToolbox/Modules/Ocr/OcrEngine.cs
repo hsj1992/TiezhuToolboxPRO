@@ -7,7 +7,7 @@ namespace TiezhuToolbox.Modules.Ocr;
 /// OCR 引擎：识别装备文本信息。
 /// OCR 输入只保留左侧装备信息区域，并按属性、品质和套装文本各自定位。
 /// </summary>
-public class OcrEngine : IDisposable
+public partial class OcrEngine : IDisposable
 {
     private static readonly string[] QualityWords = { "传说", "史诗", "英雄", "稀有", "良好", "普通", "一般" };
     private static readonly string[] TypeWords = { "武器", "头盔", "护甲", "铠甲", "项链", "戒指", "鞋子", "靴" };
@@ -20,16 +20,23 @@ public class OcrEngine : IDisposable
         @"(\d+(?:[,，]\d{3})*(?:\.\d+)?%?\s*(?:[（(]\s*\+\d+(?:\.\d+)?%?\s*[）)])?)\s*$",
         RegexOptions.Compiled);
 
+    /// <summary>从属性名右侧补回来的数值。空格已去掉，只接受完整的一条数值。</summary>
+    private static readonly Regex DetachedValueRegex = new(
+        @"^\d+(?:[,，]\d{3})*(?:\.\d+)?%?(?:[（(]\+\d+(?:\.\d+)?%?[）)])?$",
+        RegexOptions.Compiled);
+
     private readonly DigitTemplateMatcher _digitMatcher;
     private readonly SubStatConversionDetector _conversionDetector;
     private readonly string _paddleModelDir;
+    private readonly PaddleOcrOptions? _paddleOptions;
     private PaddleOcrEngine? _paddle;
     private string? _debugImagePath;
 
     /// <summary>是否保存调试图与等级裁剪图；基准测量等场景可关闭，避免写盘影响计时。</summary>
     public bool SaveDebugImages { get; set; } = true;
 
-    private sealed record OcrWord(string Text, int X, int Y, int W, int H);
+    private sealed record OcrWord(string Text, int X, int Y, int W, int H,
+        PaddleOcrEngine.RecognizedText? Recognition = null, float? DetectionConfidence = null);
 
     private sealed class OcrLine
     {
@@ -49,8 +56,10 @@ public class OcrEngine : IDisposable
         }
     }
 
-    public OcrEngine(string templateDir)
+    public OcrEngine(string templateDir, PaddleOcrOptions? paddleOptions = null)
     {
+        paddleOptions?.Validate();
+        _paddleOptions = paddleOptions;
         _digitMatcher = new DigitTemplateMatcher(templateDir);
         _conversionDetector = new SubStatConversionDetector(templateDir);
         _paddleModelDir = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Assets", "PaddleOCR");
@@ -327,6 +336,137 @@ public class OcrEngine : IDisposable
     }
 
     /// <summary>
+    /// 强化界面左下角的已锁按钮（白底黑锁）。
+    /// 锁会盖住图标左上角的等级。未锁的深色按钮、背包右上角的锁都不在这个区域。
+    /// </summary>
+    public Rectangle? FindEnhanceScreenLockedButton(Mat mat)
+    {
+        var detectStart = OcrDiagnostics.Instance.Begin();
+        try
+        {
+            var left = (int)(mat.Width * 0.08);
+            var top = (int)(mat.Height * 0.82);
+            var width = (int)(mat.Width * 0.16);
+            var height = (int)(mat.Height * 0.16);
+            return FindWhiteLockButton(mat, left, top, width, height, minArea: 1200, maxArea: 7000);
+        }
+        finally
+        {
+            OcrDiagnostics.Instance.RecordPageDetect(detectStart);
+        }
+    }
+
+    /// <summary>
+    /// 强化界面左下角已解开的锁。只认最左侧那枚灰锁，避免点到旁边的出售或分解。
+    /// </summary>
+    public Rectangle? FindEnhanceScreenUnlockedButton(Mat mat)
+    {
+        var detectStart = OcrDiagnostics.Instance.Begin();
+        try
+        {
+            var left = (int)(mat.Width * 0.10);
+            var top = (int)(mat.Height * 0.84);
+            var width = (int)(mat.Width * 0.10);
+            var height = (int)(mat.Height * 0.14);
+            using var region = ImagePreprocessor.Crop(mat, new Rect(left, top, width, height));
+            if (region.Empty())
+                return null;
+
+            using var hsv = new Mat();
+            Cv2.CvtColor(region, hsv, ColorConversionCodes.BGR2HSV);
+            using var iconMask = new Mat();
+            Cv2.InRange(hsv, new Scalar(0, 0, 90), new Scalar(180, 40, 190), iconMask);
+            Cv2.FindContours(iconMask, out var contours, out _, RetrievalModes.External, ContourApproximationModes.ApproxSimple);
+            var scale = (mat.Width / (double)ImagePreprocessor.BaseWidth) * (mat.Height / (double)ImagePreprocessor.BaseHeight);
+            Rect? best = null;
+            var bestX = int.MaxValue;
+            foreach (var contour in contours)
+            {
+                var area = Cv2.ContourArea(contour);
+                if (area < 40 * scale || area > 1800 * scale)
+                    continue;
+                var rect = Cv2.BoundingRect(contour);
+                var aspect = rect.Width / (double)Math.Max(1, rect.Height);
+                if (aspect < 0.5 || aspect > 1.8)
+                    continue;
+                if (rect.X < bestX)
+                {
+                    bestX = rect.X;
+                    best = rect;
+                }
+            }
+
+            if (best is not Rect icon)
+                return null;
+            var pad = Math.Max(8, (int)Math.Round(12 * mat.Width / (double)ImagePreprocessor.BaseWidth));
+            var x = Math.Max(0, left + icon.X - pad);
+            var y = Math.Max(0, top + icon.Y - pad);
+            return new Rectangle(x, y,
+                Math.Min(mat.Width - x, icon.Width + 2 * pad),
+                Math.Min(mat.Height - y, icon.Height + 2 * pad));
+        }
+        finally
+        {
+            OcrDiagnostics.Instance.RecordPageDetect(detectStart);
+        }
+    }
+
+    /// <summary>在给定区域内找白底、中间有深色锁形的按钮。</summary>
+    private static Rectangle? FindWhiteLockButton(
+        Mat mat, int left, int top, int width, int height, double minArea, double maxArea)
+    {
+        if (width <= 0 || height <= 0)
+            return null;
+        using var region = ImagePreprocessor.Crop(mat, new Rect(left, top, width, height));
+        if (region.Empty())
+            return null;
+
+        using var hsv = new Mat();
+        Cv2.CvtColor(region, hsv, ColorConversionCodes.BGR2HSV);
+        using var whiteMask = new Mat();
+        Cv2.InRange(hsv, new Scalar(0, 0, 180), new Scalar(180, 50, 255), whiteMask);
+        Cv2.FindContours(whiteMask, out var contours, out _, RetrievalModes.External, ContourApproximationModes.ApproxSimple);
+        var scale = (mat.Width / (double)ImagePreprocessor.BaseWidth) * (mat.Height / (double)ImagePreprocessor.BaseHeight);
+        Rect? best = null;
+        var bestArea = 0.0;
+        foreach (var contour in contours)
+        {
+            var area = Cv2.ContourArea(contour);
+            if (area < minArea * scale || area > maxArea * scale)
+                continue;
+            var rect = Cv2.BoundingRect(contour);
+            var aspect = rect.Width / (double)Math.Max(1, rect.Height);
+            if (aspect < 0.7 || aspect > 1.5)
+                continue;
+            if (rect.Width > mat.Width * 0.08 || rect.Height > mat.Height * 0.12)
+                continue;
+            var fill = area / (rect.Width * (double)rect.Height);
+            if (fill < 0.45)
+                continue;
+
+            using var button = ImagePreprocessor.Crop(region, rect);
+            if (button.Empty())
+                continue;
+            using var buttonHsv = new Mat();
+            Cv2.CvtColor(button, buttonHsv, ColorConversionCodes.BGR2HSV);
+            using var darkMask = new Mat();
+            Cv2.InRange(buttonHsv, new Scalar(0, 0, 0), new Scalar(180, 255, 90), darkMask);
+            var darkRatio = Cv2.CountNonZero(darkMask) / (double)Math.Max(1, rect.Width * rect.Height);
+            if (darkRatio < 0.04 || darkRatio > 0.55)
+                continue;
+            if (area > bestArea)
+            {
+                bestArea = area;
+                best = rect;
+            }
+        }
+
+        if (best is not Rect buttonRect)
+            return null;
+        return new Rectangle(buttonRect.X + left, buttonRect.Y + top, buttonRect.Width, buttonRect.Height);
+    }
+
+    /// <summary>
     /// 检测左上角的返回箭头（各游戏界面通用的白色 “&lt;”），用于识别完成后返回原界面。
     /// 返回箭头区域的全图坐标（中心即可作为点击点）；找不到返回 null。
     /// </summary>
@@ -511,7 +651,7 @@ public class OcrEngine : IDisposable
                     tb.Box.X + panelRect.X,
                     tb.Box.Y + panelRect.Y,
                     tb.Box.Width,
-                    tb.Box.Height))
+                    tb.Box.Height, tb.Recognition, tb.Score))
                 .ToList();
 
             cancellationToken.ThrowIfCancellationRequested();
@@ -531,6 +671,9 @@ public class OcrEngine : IDisposable
                 l.Joined.Contains("装备分数", StringComparison.Ordinal) ||
                 Regex.IsMatch(l.Joined, @"\d+\s*/\s*\d+"));
             var statSourceLines = statBlockEnd >= 0 ? lines.Take(statBlockEnd).ToList() : lines;
+            // 速度右侧单独的“4”这类窄数字，整面板检测经常没有文字框。
+            // 行里只剩属性名时按行尾规则会被丢掉，传说装备的词条条数就少一条。
+            RecoverDetachedStatValues(panel, panelRect, statSourceLines, words, info);
             var statLines = statSourceLines
                 .Where(l => TrailingValueRegex.IsMatch(l.Joined)
                          && !l.Joined.Contains('/')
@@ -552,6 +695,7 @@ public class OcrEngine : IDisposable
                 {
                     info.MainStatName = stat;
                     info.MainStatValue = value;
+                    RecordTextEvidence(mat, info, "主属性", stat + value, line, "面板文本", cancellationToken);
                     mainDone = true;
                 }
                 else
@@ -578,6 +722,8 @@ public class OcrEngine : IDisposable
                         sub.Value = value;
                     }
                     info.SubStats.Add(sub);
+                    RecordTextEvidence(mat, info, $"副属性{info.SubStats.Count}", sub.Name + sub.Value,
+                        line, "面板文本", cancellationToken);
                     info.RawText += $"{Environment.NewLine}[debug] substat-converted[{info.SubStats.Count - 1}]={sub.IsConverted}, confidence={conversionConfidence:0.000}";
                 }
             }
@@ -597,7 +743,10 @@ public class OcrEngine : IDisposable
             {
                 var setMatch = Regex.Match(setLine.Joined, @"([一-龥]{2,4})(?:套装|于装|讲装|讨装)");
                 if (setMatch.Success)
+                {
                     info.SetName = setMatch.Groups[1].Value + "套装";
+                    RecordTextEvidence(mat, info, "套装", info.SetName, WithoutTrailingInfoIcon(setLine), "面板文本", cancellationToken);
+                }
             }
 
             // 品质文本固定在装备图标右侧。先限制候选框位置，避免图标、等级数字与品质行拼接；
@@ -618,7 +767,10 @@ public class OcrEngine : IDisposable
                 .OrderByDescending(l => l.Y)
                 .FirstOrDefault();
             if (qualityLine != null)
+            {
                 info.Quality = ExtractQuality(qualityLine.Joined);
+                RecordTextEvidence(mat, info, "品质", info.Quality, qualityLine, "品质区域文本", cancellationToken);
+            }
 
             // 副属性后的 (n) 计数比右上角十几像素高的美术字徽章稳定，优先用它推导强化等级。
             // 传说装备初始有 4 条副属性，每次强化都会增加一次计数；英雄装备初始只有 3 条，
@@ -634,6 +786,7 @@ public class OcrEngine : IDisposable
             if (enhanceByRolls is int inferredLevel)
             {
                 info.EnhanceLevel = inferredLevel;
+                RecordDerivedEvidence(info, "强化", $"+{inferredLevel}", "品质和可见强化次数推导");
                 info.RawText += $"{Environment.NewLine}[debug] enhance-by-rolls={totalRolls}, substats={info.SubStats.Count} -> +{info.EnhanceLevel}";
             }
 
@@ -651,7 +804,7 @@ public class OcrEngine : IDisposable
                 if (zoneRight > panelRect.X && zoneBottom > zoneY)
                 {
                     iconZone = new Rect(panelRect.X, zoneY, zoneRight - panelRect.X, zoneBottom - zoneY);
-                    RecognizeLevels(mat, iconZone.Value, qualityLine, words, info);
+                    RecognizeLevels(mat, iconZone.Value, qualityLine, words, info, cancellationToken);
                 }
             }
 
@@ -669,11 +822,17 @@ public class OcrEngine : IDisposable
                     if (hiddenRolls < 0 || hiddenRolls > expectedRolls)
                         throw new InvalidOperationException("副属性强化次数超过品质允许总数，无法还原转换词条次数");
                     info.SubStats.Single(s => s.IsConverted).RollCount = hiddenRolls;
+                    RecordDerivedEvidence(info, "转换词条次数", hiddenRolls.ToString(), "转换页标题、独立强化徽章和品质总跳数还原");
                     info.RawText += $"{Environment.NewLine}[debug] converted-rolls={expectedRolls}-{visibleRolls} -> {hiddenRolls}";
                 }
             }
 
             cancellationToken.ThrowIfCancellationRequested();
+            if (!info.OcrEvidence.Any(item => item.Field == "等级"))
+                RecordDerivedEvidence(info, "等级", info.Level.ToString(), "未能确认等级来源", needsReview: true);
+            // +0 且图标区确认无徽章时，RecognizeLevels 已经写入来源。这里只处理没扫到图标，或看见徽章却读不出数字。
+            if (!info.OcrEvidence.Any(item => item.Field == "强化"))
+                RecordDerivedEvidence(info, "强化", $"+{info.EnhanceLevel}", "未能确认强化来源", needsReview: true);
             if (SaveDebugImages)
                 SaveDebugImage(debugImagePath, mat, panelRect, qualityTextRect, words, iconZone);
         }
@@ -701,7 +860,8 @@ public class OcrEngine : IDisposable
         Rect zone,
         OcrLine textAnchor,
         IReadOnlyList<OcrWord> panelWords,
-        EquipmentInfo info)
+        EquipmentInfo info,
+        CancellationToken cancellationToken)
     {
         // 整面板 OCR 已经拿到了未经 GroupLines 合并的原始文字框，优先复用图标区里的等级和强化等级。
         // 这可以避免 "85" 与 "+15" 被显示为同一个行框后，局部二次 OCR 偶发漏掉 85 并误走 88 模板兜底。
@@ -717,6 +877,7 @@ public class OcrEngine : IDisposable
         if (panelLevelWord.Parsed)
         {
             info.Level = panelLevelWord.Level;
+            RecordWordEvidence(mat, info, "等级", info.Level.ToString(), panelLevelWord.Word, "图标区域文本", cancellationToken);
             info.RawText += $"{Environment.NewLine}[debug] level-from-panel='{panelLevelWord.Word.Text}' -> {info.Level}";
         }
 
@@ -731,6 +892,7 @@ public class OcrEngine : IDisposable
                 && int.TryParse(panelEnhanceWord.Match.Groups[1].Value, out var panelEnhance))
             {
                 info.EnhanceLevel = panelEnhance;
+                RecordWordEvidence(mat, info, "强化", $"+{panelEnhance}", panelEnhanceWord.Word, "强化徽章文本", cancellationToken);
                 info.RawText += $"{Environment.NewLine}[debug] enhance-from-panel='{panelEnhanceWord.Word.Text}' -> +{info.EnhanceLevel}";
             }
         }
@@ -754,9 +916,16 @@ public class OcrEngine : IDisposable
                 .ThenBy(candidate => candidate.Box.Box.Y)
                 .ThenBy(candidate => candidate.Box.Box.X)
                 .FirstOrDefault();
-            if (info.Level == 0 && levelBox.Parsed)
+            // 面板字框可能把等级和旁边的图标花纹合成一框。局部检测已经单独框住数字时，
+            // 用它替换仍需复核、且等级相同的面板证据；读成另一个等级则保持原复核，不改值。
+            var panelLevelNeedsReview = info.OcrEvidence.Any(item => item.Field == "等级" && item.NeedsReview);
+            if (levelBox.Parsed && (info.Level == 0 || (panelLevelNeedsReview && levelBox.Level == info.Level)))
             {
                 info.Level = levelBox.Level;
+                var box = levelBox.Box;
+                RecordWordEvidence(mat, info, "等级", info.Level.ToString(),
+                    new OcrWord(box.Text, zone.X + box.Box.X, zone.Y + box.Box.Y, box.Box.Width, box.Box.Height,
+                        box.Recognition, box.Score), "图标局部文本", cancellationToken);
                 info.RawText += $"{Environment.NewLine}[debug] level-from-zonebox='{levelBox.Box.Text}' -> {info.Level}";
             }
 
@@ -769,8 +938,14 @@ public class OcrEngine : IDisposable
                 && enhBox != null
                 && int.TryParse(enhBox.Text.Trim().TrimStart('+'), out var enh2)
                 && IsValidEnhanceLevel(enh2))
+            {
                 info.EnhanceLevel = enh2;
+                RecordWordEvidence(mat, info, "强化", $"+{enh2}",
+                    new OcrWord(enhBox.Text, zone.X + enhBox.Box.X, zone.Y + enhBox.Box.Y, enhBox.Box.Width, enhBox.Box.Height,
+                        enhBox.Recognition, enhBox.Score), "强化徽章局部文本", cancellationToken);
+            }
         }
+        catch (OperationCanceledException) { throw; }
         catch { /* 忽略，走徽章定位 */ }
 
         // 方案二：定位橙色徽章（在品质行上方），裁剪后做数字 OCR
@@ -785,9 +960,11 @@ public class OcrEngine : IDisposable
             using var badgeMat = ImagePreprocessor.Crop(zoneMat, b);
 
             // PaddleOCR 读徽章数字，读不出走下方模板兜底
+            PaddleOcrEngine.RecognizedText? badgeReading = null;
             try
             {
-                badgeText = GetPaddle().RecognizeLine(badgeMat);
+                badgeReading = GetPaddle().RecognizeLineWithConfidence(badgeMat);
+                badgeText = badgeReading.Text;
             }
             catch { /* 忽略，走模板兜底 */ }
 
@@ -795,16 +972,37 @@ public class OcrEngine : IDisposable
             if (m.Success
                 && int.TryParse(m.Groups[1].Value, out var enh)
                 && IsValidEnhanceLevel(enh))
+            {
                 info.EnhanceLevel = enh;
+                if (badgeReading != null)
+                    RecordIsolatedEvidence(info, "强化", $"+{enh}", badgeReading, "徽章裁剪",
+                        new Rectangle(zone.X + b.X, zone.Y + b.Y, b.Width, b.Height));
+            }
 
             if (info.EnhanceLevel == 0)
             {
                 var (v, conf) = _digitMatcher.RecognizeEnhanceLevel(badgeMat);
                 if (conf > 0.5 && IsValidEnhanceLevel(v))
+                {
                     info.EnhanceLevel = v;
+                    RecordDerivedEvidence(info, "强化", $"+{v}", "强化数字模板", confidence: (float)conf, needsReview: conf < 0.85);
+                }
             }
         }
-        info.RawText += $"{Environment.NewLine}[debug] zone=({zone.X},{zone.Y},{zone.Width},{zone.Height}) badge={(badge?.ToString() ?? "null")} badgeText='{badgeText}'";
+        // 强化页的 +0 没有橙色/红色徽章，副属性也不带 (n)。
+        // 图标区已经扫过且没有任何徽章候选时，才能把默认 0 当成已确认的来源；
+        // 看见徽章但读不出数字、或词条结构不像 +0，仍留给末尾标成需复核。
+        var redBadge = FindRedBadge(zoneMat, anchorCenterY);
+        info.RawText += $"{Environment.NewLine}[debug] zone=({zone.X},{zone.Y},{zone.Width},{zone.Height}) badge={(badge?.ToString() ?? "null")} badgeText='{badgeText}' red={(redBadge?.ToString() ?? "null")}";
+        if (info.EnhanceLevel == 0
+            && orangeBadge == null
+            && enhanceTextBox == null
+            && redBadge == null
+            && !info.OcrEvidence.Any(item => item.Field == "强化")
+            && TryConfirmUnbadgedEnhance(info))
+        {
+            info.RawText += $"{Environment.NewLine}[debug] enhance-unbadged -> +0";
+        }
 
         // 面板小字可能把 88 读成 38，或把 +15 漏掉正号。低等级候选须用左侧金色数字条复核；
         // 复核失败时保持未知，不能再用相似的高等级模板把低等级候选升级成可重铸装备。
@@ -813,8 +1011,25 @@ public class OcrEngine : IDisposable
         {
             info.RawText += $"{Environment.NewLine}[debug] level-needs-strip-verification={provisionalLowLevel}";
             info.Level = 0;
+            info.OcrEvidence.RemoveAll(item => item.Field == "等级");
         }
 
+        // 面板或局部字框已经读出等级，但分数仍不够时，先把等级让出来走数字条。
+        // 数字条、中央图标或模板只有读到同一个等级且证据可信，才替换原来的复核；
+        // 读成别的等级、或仍然低分，都恢复原证据，避免 85/88 模板互相升级。
+        OcrFieldEvidence? unconfirmedLevelEvidence = null;
+        var unconfirmedLevel = 0;
+        var pendingLevel = info.OcrEvidence.FirstOrDefault(item => item.Field == "等级");
+        if (info.Level >= 85 && pendingLevel is { NeedsReview: true })
+        {
+            unconfirmedLevel = info.Level;
+            unconfirmedLevelEvidence = pendingLevel;
+            info.Level = 0;
+            info.OcrEvidence.RemoveAll(item => item.Field == "等级");
+        }
+
+        try
+        {
         // 装备等级"88"：图标左上角绶带上的金色文字。
         // 有徽章（已强化）时取徽章同一水平带、徽章左侧；
         // 无徽章（未强化）时没有定位锚点，取图标区上条带（尺寸随区域按比例换算）。
@@ -839,11 +1054,12 @@ public class OcrEngine : IDisposable
             else
             {
                 var bandY = zoneMat.Height / 6;
+                // 无徽章时只看图标左上角的等级绶带，避免金色装备图案主导数字连通域选择。
                 stripRect = new Rect(
                     0,
                     bandY,
-                    zoneMat.Width / 2,
-                    Math.Min(zoneMat.Height - bandY, zoneMat.Height / 2));
+                    zoneMat.Width * 2 / 5,
+                    zoneMat.Height / 4);
             }
             using var strip = ImagePreprocessor.Crop(zoneMat, stripRect);
             if (!strip.Empty())
@@ -945,12 +1161,14 @@ public class OcrEngine : IDisposable
                     var cy2 = Math.Min(strip.Height, digitRects.Max(r => r.Bottom) + 10);
                     using var stripColor = ImagePreprocessor.Crop(strip, new Rect(cx1, cy1, cx2 - cx1, cy2 - cy1));
                     int? colorLevel = null;
-                    if (TryReadStripColorLevel(stripColor, out var strictColorLevel, out var colorText))
+                    if (TryReadStripColorLevel(stripColor, out var strictColorLevel, out var colorText, out var colorReading))
                     {
                         info.RawText += $"{Environment.NewLine}[debug] strip paddle-color='{colorText}'";
                         colorLevel = strictColorLevel;
                         // 锁图标遮挡时可能先读成 20、再读成 10，低等级至少须与另一路读数一致。
                         TryAssignStripLevel(info, strictColorLevel, provisionalLowLevel, maskLevel);
+                        RecordStripEvidence(info, strictColorLevel, colorReading,
+                            new Rectangle(zone.X + stripRect.X + cx1, zone.Y + stripRect.Y + cy1, cx2 - cx1, cy2 - cy1));
                     }
 
                     // 方案 C：PaddleOCR 整行识别（二值掩码放大图）
@@ -958,27 +1176,41 @@ public class OcrEngine : IDisposable
                     {
                         try
                         {
-                            var paddleText = GetPaddle().RecognizeLine(digitBig);
+                            var maskReading = GetPaddle().RecognizeLineWithConfidence(digitBig);
+                            var paddleText = maskReading.Text;
                             info.RawText += $"{Environment.NewLine}[debug] strip paddle='{paddleText}'";
                             var pm = Regex.Match(paddleText.Trim(), @"^\d{1,3}$");
                             if (pm.Success && TryParseEquipmentLevel(pm.Value, out var plvl)
                                 && (plvl >= 85 || plvl == provisionalLowLevel || plvl == maskLevel || plvl == colorLevel))
+                            {
                                 info.Level = plvl;
+                                RecordIsolatedEvidence(info, "等级", plvl.ToString(), maskReading, "二值数字条",
+                                    new Rectangle(zone.X + stripRect.X + x1, zone.Y + stripRect.Y + y1, x2 - x1, y2 - y1));
+                            }
                         }
                         catch { /* 忽略 */ }
                     }
 
                     // 掩码模板候选最后落地：彩色直读与二值放大图都失败时才采用，
                     // 避免中等置信度的模板误判（如 90 无模板时被 85_mask 认走）抢先压制更可靠的读数。
-                    if (info.Level == 0 && maskLevel.HasValue
-                        && (provisionalLowLevel == 0 || maskLevel == provisionalLowLevel))
-                        info.Level = maskLevel.Value;
+                    // 彩色读数与模板是同一个等级、且模板达到免复核门槛时，可以用模板确认这条低分读数。
+                    // 面板把 +12 徽章读成等级 12 时，不能因此拒绝金色数字条和模板已经一致的 85。
+                    var colorNeedsReview = info.OcrEvidence.Any(item => item.Field == "等级" && item.NeedsReview);
+                    if (MaskConfirmsLevel(maskLevel, maskConf, info.Level, provisionalLowLevel, colorNeedsReview))
+                    {
+                        info.Level = maskLevel!.Value;
+                        var confirmsColor = colorNeedsReview && info.Level == maskLevel && maskConf >= 0.85;
+                        RecordDerivedEvidence(info, "等级", info.Level.ToString(), "数字掩码模板", confidence: (float)maskConf,
+                            needsReview: !confirmsColor && maskConf < 0.85);
+                        if (confirmsColor)
+                            info.RawText += $"{Environment.NewLine}[debug] level-mask-confirmed={info.Level} conf={maskConf:F3}";
+                    }
                 }
             }
         }
 
         if (info.Level == 0)
-            TryAssignLevelFromCenterIcon(mat, info, provisionalLowLevel);
+            TryAssignLevelFromCenterIcon(mat, info, provisionalLowLevel, cancellationToken);
 
         // 方案三：非掩码的完整等级模板兜底，不与强化徽章或单个数字模板竞争。
         if (info.Level != 0 || provisionalLowLevel != 0)
@@ -987,14 +1219,35 @@ public class OcrEngine : IDisposable
         using var topLeft = ImagePreprocessor.Crop(zoneMat, new Rect(0, 0, zoneMat.Width / 2, zoneMat.Height / 2));
         var (tv, tconf) = _digitMatcher.RecognizeLevel(topLeft);
         if (tconf > 0.5 && IsValidEquipmentLevel(tv))
+        {
             info.Level = tv;
+            RecordDerivedEvidence(info, "等级", tv.ToString(), "完整等级模板", confidence: (float)tconf, needsReview: tconf < 0.85);
+        }
+        }
+        finally
+        {
+            if (unconfirmedLevel != 0)
+            {
+                var replacement = info.OcrEvidence.FirstOrDefault(item => item.Field == "等级");
+                if (info.Level == unconfirmedLevel && replacement is { NeedsReview: false })
+                {
+                    info.RawText += $"{Environment.NewLine}[debug] level-confirmed={unconfirmedLevel} via {replacement.Source}";
+                }
+                else
+                {
+                    info.Level = unconfirmedLevel;
+                    info.OcrEvidence.RemoveAll(item => item.Field == "等级");
+                    info.OcrEvidence.Add(unconfirmedLevelEvidence!);
+                }
+            }
+        }
     }
 
     /// <summary>
     /// 转换页中央大图标同样有等级数字，比左侧小图标更大。
     /// 仅在左侧数字条读不出等级时使用；背包等没有中央装备图标的界面找不到 +15 徽章。
     /// </summary>
-    private void TryAssignLevelFromCenterIcon(Mat mat, EquipmentInfo info, int provisionalLowLevel)
+    private void TryAssignLevelFromCenterIcon(Mat mat, EquipmentInfo info, int provisionalLowLevel, CancellationToken cancellationToken)
     {
         var search = new Rect(
             (int)(mat.Width * 0.40),
@@ -1028,6 +1281,10 @@ public class OcrEngine : IDisposable
         if (levelBox.Parsed && CanAcceptStripLevel(levelBox.Level, provisionalLowLevel, null))
         {
             info.Level = levelBox.Level;
+            var box = levelBox.Box;
+            RecordWordEvidence(mat, info, "等级", info.Level.ToString(),
+                new OcrWord(box.Text, search.X + box.Box.X, search.Y + box.Box.Y, box.Box.Width, box.Box.Height,
+                    box.Recognition, box.Score), "中央图标区域", cancellationToken);
             info.RawText += $"{Environment.NewLine}[debug] level-from-centerbox='{levelBox.Box.Text}' -> {info.Level}";
             return;
         }
@@ -1053,23 +1310,28 @@ public class OcrEngine : IDisposable
         Cv2.Resize(unlockedBand, digitBig, new OpenCvSharp.Size(unlockedBand.Width * 4, unlockedBand.Height * 4),
             interpolation: InterpolationFlags.Cubic);
 
-        var parsed = TryReadStripColorLevel(digitBig, out var colorLevel, out var text)
-            || TryReadStripColorLevel(unlockedBand, out colorLevel, out text);
+        var parsed = TryReadStripColorLevel(digitBig, out var colorLevel, out var text, out var reading)
+            || TryReadStripColorLevel(unlockedBand, out colorLevel, out text, out reading);
         info.RawText += $"{Environment.NewLine}[debug] center paddle-color='{text}'";
         if (parsed)
+        {
             TryAssignStripLevel(info, colorLevel, provisionalLowLevel, null);
+            RecordStripEvidence(info, colorLevel, reading, new Rectangle(search.X + left, search.Y + top, width, height));
+        }
     }
 
-    private bool TryReadStripColorLevel(Mat colorCrop, out int level, out string text)
+    private bool TryReadStripColorLevel(Mat colorCrop, out int level, out string text, out PaddleOcrEngine.RecognizedText? reading)
     {
         level = 0;
         text = string.Empty;
+        reading = null;
         if (colorCrop.Empty())
             return false;
 
         try
         {
-            text = GetPaddle().RecognizeLine(colorCrop);
+            reading = GetPaddle().RecognizeLineWithConfidence(colorCrop);
+            text = reading.Text;
             // 数字条左缘可能混入图标杂色被读成前导非数字（实测 'F90'），
             // 右缘也可能被识别成装饰性短横线（实测 '88-'）。允许最多 2 个前导杂色字符，
             // 以及最多 2 个非正号的尾部杂色字符；不能剥掉强化徽章的正号后当作装备等级。
@@ -1194,7 +1456,7 @@ public class OcrEngine : IDisposable
     /// <summary>
     /// 在图标区域中查找橙色强化徽章，返回区域坐标系下的矩形。
     /// </summary>
-    private static Rect? FindOrangeBadge(Mat zoneBgr, int anchorCenterY)
+    internal static Rect? FindOrangeBadge(Mat zoneBgr, int anchorCenterY)
     {
         using var hsv = new Mat();
         Cv2.CvtColor(zoneBgr, hsv, ColorConversionCodes.BGR2HSV);
@@ -1214,6 +1476,9 @@ public class OcrEngine : IDisposable
             var r = Cv2.BoundingRect(contour);
             var aspect = r.Width / (double)Math.Max(1, r.Height);
             if (aspect < 0.8 || aspect > 2.2)
+                continue;
+            // 图标区从面板左缘延伸到品质文字。徽章跨过图标右上角，戒指中心的金色图案够不到该位置。
+            if (r.Right < zoneBgr.Width * 0.60)
                 continue;
             // 徽章在品质行上方，排除图标底部的橙色六边形标记
             if (r.Y + r.Height / 2 >= anchorCenterY)
@@ -1235,9 +1500,58 @@ public class OcrEngine : IDisposable
             Math.Min(zoneBgr.Height - y, br.Height + 4));
     }
 
+    /// <summary>
+    /// 重铸 +15 的红色徽章。只找品质行上方、图标右上角的小色块，用来否定“图标区没有徽章所以是 +0”。
+    /// 大块红色装备底图、以及图标区右缘切到的红色品质名都不算徽章；这里不读取数字。
+    /// </summary>
+    internal static Rect? FindRedBadge(Mat zoneBgr, int anchorCenterY)
+    {
+        using var hsv = new Mat();
+        Cv2.CvtColor(zoneBgr, hsv, ColorConversionCodes.BGR2HSV);
+        using var low = new Mat();
+        using var high = new Mat();
+        using var mask = new Mat();
+        // 红色色相贴着 0/180，与橙色徽章的 8~22 错开；暗红色装备底图达不到这个亮度。
+        Cv2.InRange(hsv, new Scalar(0, 150, 160), new Scalar(6, 255, 255), low);
+        Cv2.InRange(hsv, new Scalar(174, 150, 160), new Scalar(180, 255, 255), high);
+        Cv2.BitwiseOr(low, high, mask);
+
+        Cv2.FindContours(mask, out var contours, out _, RetrievalModes.External, ContourApproximationModes.ApproxSimple);
+        Rect? best = null;
+        double bestArea = 0;
+        foreach (var contour in contours)
+        {
+            var area = Cv2.ContourArea(contour);
+            if (area < 60)
+                continue;
+            var r = Cv2.BoundingRect(contour);
+            // 图标区右缘会切到红色品质名。贴边或偏到右侧的小色块是文字残笔，真徽章在图标右上角。
+            if (r.Right >= zoneBgr.Width - 1)
+                continue;
+            if (r.Width < Math.Max(18, zoneBgr.Width / 8) || r.Height < Math.Max(12, zoneBgr.Height / 12))
+                continue;
+            if (r.X + r.Width / 2.0 > zoneBgr.Width * 0.82)
+                continue;
+            if (r.Width > 56 || r.Height > 44)
+                continue;
+            var aspect = r.Width / (double)Math.Max(1, r.Height);
+            if (aspect < 0.7 || aspect > 2.6)
+                continue;
+            if (r.Y + r.Height / 2 >= anchorCenterY)
+                continue;
+            if (area > bestArea)
+            {
+                bestArea = area;
+                best = r;
+            }
+        }
+
+        return best;
+    }
+
     private PaddleOcrEngine GetPaddle()
     {
-        _paddle ??= new PaddleOcrEngine(_paddleModelDir);
+        _paddle ??= new PaddleOcrEngine(_paddleModelDir, _paddleOptions);
         return _paddle;
     }
 
@@ -1291,6 +1605,109 @@ public class OcrEngine : IDisposable
         return false;
     }
 
+    /// <summary>
+    /// 等级字框常把图标花纹收成尾字，例如“85人”。置信度只看被采纳的等级数字。
+    /// 整段均值低于门槛、或数字本身低分时，仍然需要复核。
+    /// </summary>
+    /// <summary>
+    /// 彩色数字条和掩码读成同一等级且模板足够高时，确认这条低分彩色读数。
+    /// 面板上的另一个低等级候选不能挡住这次确认。模板单独把低等级改成别的等级仍然不允许。
+    /// </summary>
+    internal static bool MaskConfirmsLevel(
+        int? maskLevel, double maskConf, int currentLevel, int provisionalLowLevel, bool colorNeedsReview)
+    {
+        var agreesWithColor = maskLevel.HasValue
+            && maskConf >= 0.85
+            && currentLevel == maskLevel
+            && colorNeedsReview;
+        if (maskLevel is null)
+            return false;
+        if (currentLevel != 0 && !agreesWithColor)
+            return false;
+        if (provisionalLowLevel != 0 && maskLevel != provisionalLowLevel && !agreesWithColor)
+            return false;
+        return true;
+    }
+
+    internal static bool IsLevelSpanConfident(string text, IReadOnlyList<float> scores, string levelValue)
+    {
+        if (string.IsNullOrEmpty(text) || scores.Count != text.Length)
+            return false;
+        if (!TryLevelDigitSpan(text, out var start, out var length, out var level))
+            return false;
+        if (!string.Equals(level.ToString(System.Globalization.CultureInfo.InvariantCulture), levelValue, StringComparison.Ordinal))
+            return false;
+        var span = scores.Skip(start).Take(length).ToArray();
+        return span.Length > 0 && span.All(float.IsFinite)
+            && span.Average() >= OcrEvidencePolicy.MinimumMean
+            && span.Min() >= OcrEvidencePolicy.MinimumCharacter;
+    }
+
+    /// <summary>
+    /// 两次都抽出同一个等级，且复核里的数字本身分数够时，字框里的图标花纹不算冲突。
+    /// 等级不同，或复核读不出这个等级，保持原来的复核结果。
+    /// </summary>
+    internal static OcrFieldEvidence ConfirmAgreedLevel(
+        OcrFieldEvidence evidence, PaddleOcrEngine.RecognizedText reread)
+    {
+        if (evidence.ReviewState is OcrFieldReviewState.NotNeeded or OcrFieldReviewState.Confirmed)
+            return evidence;
+        if (!TryLevelDigitSpan(evidence.RawText, out _, out _, out var original)
+            || !TryLevelDigitSpan(reread.Text, out _, out _, out var review)
+            || original != review
+            || !string.Equals(original.ToString(System.Globalization.CultureInfo.InvariantCulture), evidence.Value, StringComparison.Ordinal))
+            return evidence;
+        if (!IsLevelSpanConfident(reread.Text, reread.CharacterScores, evidence.Value))
+            return evidence;
+        return evidence with { ReviewState = OcrFieldReviewState.Confirmed };
+    }
+
+    /// <summary>定位 <see cref="TryExtractEquipmentLevel"/> 实际采纳的那几位数字。</summary>
+    private static bool TryLevelDigitSpan(string text, out int start, out int length, out int level)
+    {
+        start = 0;
+        length = 0;
+        level = 0;
+        var leading = 0;
+        while (leading < text.Length && char.IsWhiteSpace(text[leading]))
+            leading++;
+        var trailing = text.Length;
+        while (trailing > leading && char.IsWhiteSpace(text[trailing - 1]))
+            trailing--;
+        var trimmed = text.Substring(leading, trailing - leading);
+        if (!TryExtractEquipmentLevel(trimmed, out level))
+            return false;
+
+        var levelText = level.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        foreach (Match run in Regex.Matches(trimmed, @"\d{2,3}"))
+        {
+            if (run.Value.Length == 3 && run.Value == levelText && TryParseEquipmentLevel(run.Value, out _))
+            {
+                start = leading + run.Index;
+                length = 3;
+                return true;
+            }
+
+            var maxStart = run.Value.Length == 3 && trimmed.All(char.IsDigit) ? 0 : run.Value.Length - 2;
+            for (var offset = 0; offset <= maxStart; offset++)
+            {
+                if (offset + 2 > run.Value.Length)
+                    break;
+                var candidate = run.Value.Substring(offset, 2);
+                if (candidate == levelText
+                    && TryParseEquipmentLevel(candidate, out _)
+                    && (trimmed.Any(c => !char.IsDigit(c)) || level >= 70))
+                {
+                    start = leading + run.Index + offset;
+                    length = 2;
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
     private static bool IsWordCenterInside(OcrWord word, Rect rect)
     {
         var centerX = word.X + word.W / 2;
@@ -1326,6 +1743,293 @@ public class OcrEngine : IDisposable
         return null;
     }
 
+    /// <summary>
+    /// 图标区没有强化徽章时，仅在词条条数符合该品质的 +0、且没有可见强化次数或强化增量时确认 +0。
+    /// 已有强化来源、已读出非 0 等级、或结构更像已强化装备时返回 false，调用方继续标为需复核。
+    /// </summary>
+    internal static bool TryConfirmUnbadgedEnhance(EquipmentInfo info)
+    {
+        if (info.EnhanceLevel != 0 || info.OcrEvidence.Any(item => item.Field == "强化"))
+            return false;
+        if (info.SubStats.Count == 0
+            || info.SubStats.Any(sub => sub.RollCount > 0 || sub.IsConverted || !string.IsNullOrEmpty(sub.EnhanceValue)))
+            return false;
+        if (EquipmentValidator.ExpectedLineCount(info.Quality, 0) != info.SubStats.Count)
+            return false;
+
+        RecordDerivedEvidence(info, "强化", "+0", "图标区无强化徽章");
+        return true;
+    }
+
+    /// <summary>
+    /// 属性名已经读到、行尾却没有数值时，到该行右侧补读。
+    /// 只采纳完整数值，读不到或读成别的字就保持原样，不编造数字。
+    /// </summary>
+    private void RecoverDetachedStatValues(
+        Mat panel, Rect panelRect, List<OcrLine> statSourceLines, List<OcrWord> words, EquipmentInfo info)
+    {
+        foreach (var line in statSourceLines)
+        {
+            var name = MatchStatKeyword(line.Joined);
+            if (name == null || line.Joined.Contains('/', StringComparison.Ordinal)
+                || TrailingValueRegex.IsMatch(line.Joined))
+                continue;
+
+            OcrWord? value;
+            try
+            {
+                value = ReadDetachedStatValue(panel, panelRect, line);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                info.RawText += $"{Environment.NewLine}[debug] detached-value failed: {ex.Message}";
+                continue;
+            }
+
+            if (value == null)
+                continue;
+
+            line.Words.Add(value);
+            line.Recalc();
+            words.Add(value);
+            info.RawText += $"{Environment.NewLine}[debug] detached-value '{name}' -> '{value.Text}'";
+        }
+    }
+
+    /// <summary>在属性名右侧的同一行里找数值。先放大后检测，检测不到再按亮色笔画收紧识别。</summary>
+    private OcrWord? ReadDetachedStatValue(Mat panel, Rect panelRect, OcrLine line)
+    {
+        const int scale = 3;
+        var topPad = Math.Max(2, line.H / 8);
+        var bottomPad = Math.Max(6, line.H / 2);
+        var top = Math.Max(0, line.Y - panelRect.Y - topPad);
+        var bottom = Math.Min(panel.Height, line.Y + line.H - panelRect.Y + bottomPad);
+        var left = line.X + line.W - panelRect.X + Math.Max(4, line.H / 4);
+        var rightMargin = Math.Max(4, panel.Width / 80);
+        var right = panel.Width - rightMargin;
+        if (left < 0)
+            left = 0;
+        if (bottom - top < 8 || right - left < 8)
+            return null;
+
+        var region = new Rect(left, top, right - left, bottom - top);
+        using var crop = ImagePreprocessor.Crop(panel, region);
+        if (crop.Empty())
+            return null;
+
+        using var scaled = new Mat();
+        Cv2.Resize(crop, scaled, new OpenCvSharp.Size(crop.Width * scale, crop.Height * scale), 0, 0, InterpolationFlags.Cubic);
+        var detected = TryValueFromBoxes(GetPaddle().Run(scaled), scale, panelRect, region, topPad, line.H);
+        if (detected != null)
+            return detected;
+
+        return ReadBrightStatValue(crop, panelRect, region, topPad, line.H);
+    }
+
+    private OcrWord? TryValueFromBoxes(
+        IReadOnlyList<PaddleOcrEngine.TextBox> boxes, int scale, Rect panelRect, Rect region,
+        int topPad, int lineHeight)
+    {
+        var usable = new List<(Rect Box, string Text, float[] Scores, float Detection)>();
+        foreach (var box in boxes)
+        {
+            if (box.Recognition == null
+                || !TryCanonicalValueFragment(box.Recognition, out var text, out var scores))
+                continue;
+            var local = new Rect(
+                box.Box.X / scale, box.Box.Y / scale,
+                Math.Max(1, box.Box.Width / scale), Math.Max(1, box.Box.Height / scale));
+            if (!IsOnStatValueRow(local, topPad, lineHeight))
+                continue;
+            usable.Add((local, text, scores, box.Score));
+        }
+
+        return ComposeDetachedValue(usable, panelRect, region);
+    }
+
+    /// <summary>亮色笔画把漏检的单个数字圈出来，再用原图像素做单行识别。</summary>
+    private OcrWord? ReadBrightStatValue(Mat crop, Rect panelRect, Rect region, int topPad, int lineHeight)
+    {
+        var width = crop.Width;
+        var height = crop.Height;
+        if (width < 8 || height < 8)
+            return null;
+
+        using var gray = new Mat();
+        var channels = crop.Channels();
+        if (channels == 1)
+            crop.CopyTo(gray);
+        else if (channels == 4)
+            Cv2.CvtColor(crop, gray, ColorConversionCodes.BGRA2GRAY);
+        else
+            Cv2.CvtColor(crop, gray, ColorConversionCodes.BGR2GRAY);
+
+        using var binary = new Mat();
+        Cv2.Threshold(gray, binary, 90, 255, ThresholdTypes.Binary);
+        using var kernel = Cv2.GetStructuringElement(MorphShapes.Rect, new OpenCvSharp.Size(2, 2));
+        Cv2.Dilate(binary, binary, kernel);
+        Cv2.FindContours(binary, out var contours, out _, RetrievalModes.External, ContourApproximationModes.ApproxSimple);
+
+        var glyphs = new List<Rect>();
+        var minimumHeight = Math.Max(4, (int)(height * 0.28));
+        foreach (var contour in contours)
+        {
+            var rect = Cv2.BoundingRect(contour);
+            if (rect.Width < 2 || rect.Height < minimumHeight || rect.Height > height - 1)
+                continue;
+            if (rect.Width > width * 0.75 || !IsOnStatValueRow(rect, topPad, lineHeight))
+                continue;
+            glyphs.Add(rect);
+        }
+
+        if (glyphs.Count == 0)
+            return null;
+
+        glyphs.Sort((a, b) => a.X.CompareTo(b.X));
+        var clusters = ClusterHorizontal(glyphs, Math.Max(3, height / 3));
+        for (var index = clusters.Count - 1; index >= 0; index--)
+        {
+            var bounds = Union(clusters[index]);
+            const int pad = 2;
+            var x = Math.Max(0, bounds.X - pad);
+            var y = Math.Max(0, bounds.Y - pad);
+            var right = Math.Min(width, bounds.X + bounds.Width + pad);
+            var bottom = Math.Min(height, bounds.Y + bounds.Height + pad);
+            using var glyph = ImagePreprocessor.Crop(crop, new Rect(x, y, right - x, bottom - y));
+            if (glyph.Empty())
+                continue;
+            var reading = GetPaddle().RecognizeLineWithConfidence(glyph);
+            if (!TryCanonicalValueFragment(reading, out var text, out var scores)
+                || !DetachedValueRegex.IsMatch(text)
+                || scores.Length != text.Length)
+                continue;
+
+            return new OcrWord(text, panelRect.X + region.X + x, panelRect.Y + region.Y + y,
+                right - x, bottom - y, new PaddleOcrEngine.RecognizedText(text, scores), reading.MeanConfidence);
+        }
+
+        return null;
+    }
+
+    private static OcrWord? ComposeDetachedValue(
+        List<(Rect Box, string Text, float[] Scores, float Detection)> boxes, Rect panelRect, Rect region)
+    {
+        if (boxes.Count == 0)
+            return null;
+
+        boxes.Sort((a, b) => a.Box.X.CompareTo(b.Box.X));
+        var clusters = new List<List<int>>();
+        for (var index = 0; index < boxes.Count; index++)
+        {
+            if (clusters.Count == 0)
+            {
+                clusters.Add([index]);
+                continue;
+            }
+
+            var previous = boxes[clusters[^1][^1]];
+            var current = boxes[index];
+            var gap = current.Box.X - (previous.Box.X + previous.Box.Width);
+            var height = Math.Max(previous.Box.Height, current.Box.Height);
+            if (gap <= Math.Max(4, height))
+                clusters[^1].Add(index);
+            else
+                clusters.Add([index]);
+        }
+
+        for (var index = clusters.Count - 1; index >= 0; index--)
+        {
+            var members = clusters[index];
+            var text = string.Concat(members.Select(item => boxes[item].Text));
+            var scores = members.SelectMany(item => boxes[item].Scores).ToArray();
+            if (!DetachedValueRegex.IsMatch(text) || scores.Length != text.Length)
+                continue;
+
+            var bounds = Union(members.Select(item => boxes[item].Box));
+            var detection = members.Min(item => boxes[item].Detection);
+            return new OcrWord(text, panelRect.X + region.X + bounds.X, panelRect.Y + region.Y + bounds.Y,
+                bounds.Width, bounds.Height, new PaddleOcrEngine.RecognizedText(text, scores), detection);
+        }
+
+        return null;
+    }
+
+    /// <summary>数值可能比属性名略低，但不能落到下一行。</summary>
+    private static bool IsOnStatValueRow(Rect box, int topPad, int lineHeight)
+    {
+        var center = box.Y + box.Height / 2.0;
+        var nameCenter = topPad + lineHeight / 2.0;
+        return Math.Abs(center - nameCenter) <= Math.Max(lineHeight, 8);
+    }
+
+    private static List<List<Rect>> ClusterHorizontal(List<Rect> glyphs, int maximumGap)
+    {
+        var clusters = new List<List<Rect>>();
+        foreach (var rect in glyphs)
+        {
+            if (clusters.Count == 0)
+            {
+                clusters.Add([rect]);
+                continue;
+            }
+
+            var previous = clusters[^1][^1];
+            if (rect.X - (previous.X + previous.Width) <= maximumGap)
+                clusters[^1].Add(rect);
+            else
+                clusters.Add([rect]);
+        }
+
+        return clusters;
+    }
+
+    private static Rect Union(IEnumerable<Rect> rects)
+    {
+        var list = rects.ToList();
+        var x = list.Min(rect => rect.X);
+        var y = list.Min(rect => rect.Y);
+        var right = list.Max(rect => rect.X + rect.Width);
+        var bottom = list.Max(rect => rect.Y + rect.Height);
+        return new Rect(x, y, Math.Max(1, right - x), Math.Max(1, bottom - y));
+    }
+
+    /// <summary>只保留数值里会出现的字符，并让分数字和保留下来的字对齐。</summary>
+    private static bool TryCanonicalValueFragment(
+        PaddleOcrEngine.RecognizedText reading, out string text, out float[] scores)
+    {
+        text = string.Empty;
+        scores = [];
+        if (reading.Text.Length == 0 || reading.CharacterScores.Count != reading.Text.Length)
+            return false;
+
+        var source = reading.Text.Normalize(System.Text.NormalizationForm.FormKC);
+        if (source.Length != reading.Text.Length)
+            return false;
+
+        var kept = new List<float>(source.Length);
+        var chars = new System.Text.StringBuilder(source.Length);
+        for (var index = 0; index < source.Length; index++)
+        {
+            var character = source[index];
+            if (char.IsWhiteSpace(character))
+                continue;
+            if (character == '％')
+                character = '%';
+            if (character == '，')
+                character = ',';
+            if (!(char.IsDigit(character) || character is '%' or '.' or ',' or '+' or '(' or ')'))
+                return false;
+            chars.Append(character);
+            kept.Add(reading.CharacterScores[index]);
+        }
+
+        if (chars.Length == 0)
+            return false;
+        text = chars.ToString();
+        scores = kept.ToArray();
+        return true;
+    }
+
     private static List<OcrLine> GroupLines(List<OcrWord> words)
     {
         var lines = new List<OcrLine>();
@@ -1346,6 +2050,24 @@ public class OcrEngine : IDisposable
             l.Words.Sort((a, b) => a.X.CompareTo(b.X));
 
         return lines.OrderBy(l => l.Y).ToList();
+    }
+
+    /// <summary>套装行右侧的信息按钮常被识成单独的 i。它不是套装名，也不能拉大复核裁切。</summary>
+    private static OcrLine WithoutTrailingInfoIcon(OcrLine line)
+    {
+        var kept = line.Words.Where(word => !IsInfoIconToken(word.Text)).ToList();
+        if (kept.Count == 0 || kept.Count == line.Words.Count)
+            return line;
+        var copy = new OcrLine();
+        copy.Words.AddRange(kept);
+        copy.Recalc();
+        return copy;
+    }
+
+    private static bool IsInfoIconToken(string text)
+    {
+        var trimmed = text.Trim();
+        return trimmed.Length == 1 && trimmed[0] is 'i' or 'I' or 'l' or '|' or '!' or '！';
     }
 
     /// <summary>品质与装备名称的固定文字区（装备图标右侧）。</summary>
@@ -1372,7 +2094,7 @@ public class OcrEngine : IDisposable
                     tb.Box.X + region.X,
                     tb.Box.Y + region.Y,
                     tb.Box.Width,
-                    tb.Box.Height))
+                    tb.Box.Height, tb.Recognition, tb.Score))
                 .ToList();
 
             foreach (var word in words)
@@ -1394,7 +2116,16 @@ public class OcrEngine : IDisposable
     /// 模糊匹配属性关键字：长度≥3 允许错 1 字，长度 2 要求全对。
     /// </summary>
     private static string? MatchStatKeyword(string text)
+        => TryMatchStatKeyword(text, out var name, out _, out _) ? name : null;
+
+    /// <summary>在属性行里定位属性名。长词优先，三字及以上允许一个字偏差。</summary>
+    private static bool TryMatchStatKeyword(string text, out string name, out int start, out int length)
     {
+        name = string.Empty;
+        start = 0;
+        length = 0;
+        if (string.IsNullOrEmpty(text))
+            return false;
         foreach (var keyword in StatKeywords)
         {
             var maxMiss = keyword.Length >= 3 ? 1 : 0;
@@ -1407,11 +2138,113 @@ public class OcrEngine : IDisposable
                         miss++;
                 }
                 if (miss <= maxMiss)
-                    return keyword;
+                {
+                    name = keyword;
+                    start = i;
+                    length = keyword.Length;
+                    return true;
+                }
             }
         }
-        return null;
+        return false;
     }
+
+    /// <summary>
+    /// 属性图标偶尔会被识成行首噪声，例如“洛暴击率24%”。
+    /// 置信度只看属性名和行尾数值，不把图标噪声算进去。
+    /// </summary>
+    internal static bool IsStatSpanConfident(string text, IReadOnlyList<float> scores)
+    {
+        if (string.IsNullOrEmpty(text) || scores.Count != text.Length)
+            return false;
+        if (!TryReadStatSpans(text, out _, out var nameStart, out var nameLength, out var valueStart, out var valueLength))
+            return false;
+        var picked = new List<float>(nameLength + valueLength);
+        CollectMeaningfulScores(text, scores, nameStart, nameLength, picked);
+        CollectMeaningfulScores(text, scores, valueStart, valueLength, picked);
+        return picked.Count > 0 && picked.All(float.IsFinite)
+            && picked.Average() >= OcrEvidencePolicy.MinimumMean
+            && picked.Min() >= OcrEvidencePolicy.MinimumCharacter;
+    }
+
+    /// <summary>
+    /// 两次读数的属性名和数值一致，且复核里这段本身分数够时，行首图标噪声不算冲突。
+    /// 数值、百分号或属性名不同仍然保持复核结果。
+    /// </summary>
+    internal static OcrFieldEvidence ConfirmAgreedStat(
+        OcrFieldEvidence evidence, PaddleOcrEngine.RecognizedText reread)
+    {
+        if (evidence.ReviewState is OcrFieldReviewState.NotNeeded or OcrFieldReviewState.Confirmed)
+            return evidence;
+        if (!TryReadStatIdentity(evidence.RawText, out var original)
+            || !TryReadStatIdentity(reread.Text, out var review)
+            || !string.Equals(NormalizeStatText(original), NormalizeStatText(review), StringComparison.Ordinal))
+            return evidence;
+        if (!StoredStatAgrees(evidence.Value, original))
+            return evidence;
+        if (!IsStatSpanConfident(reread.Text, reread.CharacterScores))
+            return evidence;
+        return evidence with { ReviewState = OcrFieldReviewState.Confirmed };
+    }
+
+    private static bool TryReadStatIdentity(string text, out string identity)
+    {
+        identity = string.Empty;
+        if (!TryReadStatSpans(text, out var name, out _, out _, out var valueStart, out var valueLength))
+            return false;
+        var number = text.Substring(valueStart, valueLength).Replace(" ", "").Replace(",", "").Replace("，", "");
+        if (number.Length == 0)
+            return false;
+        identity = name + number;
+        return true;
+    }
+
+    private static bool TryReadStatSpans(
+        string text, out string name, out int nameStart, out int nameLength, out int valueStart, out int valueLength)
+    {
+        name = string.Empty;
+        nameStart = 0;
+        nameLength = 0;
+        valueStart = 0;
+        valueLength = 0;
+        if (!TryMatchStatKeyword(text, out name, out nameStart, out nameLength))
+            return false;
+        var value = TrailingValueRegex.Match(text);
+        if (!value.Success)
+            return false;
+        valueStart = value.Groups[1].Index;
+        valueLength = value.Groups[1].Length;
+        return valueLength > 0;
+    }
+
+    private static void CollectMeaningfulScores(
+        string text, IReadOnlyList<float> scores, int start, int length, List<float> picked)
+    {
+        var end = Math.Min(text.Length, start + length);
+        for (var i = Math.Max(0, start); i < end; i++)
+        {
+            var character = text[i];
+            if (char.IsLetterOrDigit(character) || character is '%' or '％' or '+')
+                picked.Add(scores[i]);
+        }
+    }
+
+    /// <summary>记录值可能只保留基础值，强化增量留在原文行尾。二者只允许差这一段增量。</summary>
+    private static bool StoredStatAgrees(string stored, string identity)
+    {
+        var canonicalStored = NormalizeStatText(stored);
+        var canonicalIdentity = NormalizeStatText(identity);
+        if (canonicalStored == canonicalIdentity)
+            return true;
+        if (!canonicalIdentity.StartsWith(canonicalStored, StringComparison.Ordinal))
+            return false;
+        var rest = canonicalIdentity[canonicalStored.Length..];
+        return Regex.IsMatch(rest, @"^\(\+\d+(?:\.\d+)?%?\)$");
+    }
+
+    private static string NormalizeStatText(string text)
+        => string.Concat((text ?? string.Empty).Normalize(System.Text.NormalizationForm.FormKC)
+            .Where(character => !char.IsWhiteSpace(character) && character is not ',' and not '，'));
 
     private static string ExtractQuality(string text)
     {

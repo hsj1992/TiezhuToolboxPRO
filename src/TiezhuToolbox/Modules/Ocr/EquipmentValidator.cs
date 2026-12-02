@@ -96,7 +96,7 @@ public static class EquipmentValidator
             if (sub.RollCount is < 0 or > 5)
                 issues.Add(new(sub.Name, $"强化次数 {sub.RollCount} 超出 0 到 5"));
 
-            if (!TryLegalRange(bandKey, info.Level, Attempts(info, sub), out var min, out var max))
+            if (!TryLegalRange(bandKey, info.Level, info.Quality, Attempts(info, sub), out var min, out var max))
                 continue;
             if (number < min || number > max)
             {
@@ -117,6 +117,12 @@ public static class EquipmentValidator
         else if (issues.Count > 0)
             status = EquipmentValidationStatus.NeedsReview;
 
+        foreach (var evidence in info.OcrEvidence.Where(item => item.NeedsReview))
+            issues.Add(new(evidence.Field, evidence.ReviewState == OcrFieldReviewState.Conflict
+                ? $"局部复核不一致：“{evidence.RawText}” / “{evidence.ReviewText}”"
+                : $"识别置信度不足，需复核（来源：{evidence.Source}）"));
+        if (status == EquipmentValidationStatus.Valid && issues.Count > 0)
+            status = EquipmentValidationStatus.NeedsReview;
         return new EquipmentValidationResult(status, issues);
     }
 
@@ -228,7 +234,7 @@ public static class EquipmentValidator
         return null;
     }
 
-    private static bool TryLegalRange(string key, int level, int attempts, out int min, out int max)
+    private static bool TryLegalRange(string key, int level, string quality, int attempts, out int min, out int max)
     {
         min = 0;
         max = 0;
@@ -236,7 +242,7 @@ public static class EquipmentValidator
         if (level is <= 0 or > 100)
             return false;
 
-        var band = Band(key, level);
+        var band = Band(key, level, quality);
         var extra = attempts - 1;
         min = band.Min * attempts;
         max = band.Max * attempts;
@@ -293,16 +299,20 @@ public static class EquipmentValidator
         };
     }
 
-    /// <summary>88 级单跳略高于 85。90 级是 85 重铸产物，基础跳值仍用 85，上限另加钟。</summary>
-    private static RollBand Band(string key, int level)
+    /// <summary>
+    /// 88 级单跳略高于 85。90 级是 85 重铸产物，基础跳值仍用 85，上限另加钟。
+    /// 传说速度单跳可以到 5，一次满跳会让初始 4 变成 9；英雄及以下仍是 1～4。
+    /// </summary>
+    private static RollBand Band(string key, int level, string quality)
     {
         var level88 = level is >= 88 and < 90;
+        var legendarySpeed = quality.StartsWith("传说", StringComparison.Ordinal);
         return key switch
         {
             "pct" => level88 ? new RollBand(4, 9) : new RollBand(4, 8),
             "crit" => level88 ? new RollBand(2, 6) : new RollBand(2, 5),
             "cdmg" => level88 ? new RollBand(4, 8) : new RollBand(4, 7),
-            "spd" => level88 ? new RollBand(1, 5) : new RollBand(1, 4),
+            "spd" => level88 || legendarySpeed ? new RollBand(1, 5) : new RollBand(1, 4),
             "flat_atk" => level88 ? new RollBand(33, 53) : new RollBand(31, 47),
             "flat_def" => level88 ? new RollBand(26, 40) : new RollBand(26, 35),
             "flat_hp" => level88 ? new RollBand(149, 230) : new RollBand(149, 203),

@@ -58,11 +58,13 @@ internal sealed class E7DemandWeightChart : Control
                 var fillWidth = Math.Max(Px(3), (int)Math.Round(track.Width * value / max));
                 var fill = new Rectangle(track.X, track.Y, Math.Min(track.Width, fillWidth), track.Height);
                 using var fillPath = E7Theme.RoundedRect(fill, Px(4));
-                using var fillBrush = new LinearGradientBrush(fill, E7Theme.Gold, E7Theme.StatColor(stat), 0F);
+                using var fillBrush = new SolidBrush(stat is "速度" or "暴击率" or "暴击伤害" or "效果命中" or "效果抗性"
+                    ? E7Theme.StatColor(stat)
+                    : E7Theme.AccentText);
                 e.Graphics.FillPath(fillBrush, fillPath);
             }
             TextRenderer.DrawText(e.Graphics, value <= 0 ? "-" : value.ToString("0.#"), valueFont,
-                new Rectangle(x, 0, columnWidth, valueHeight), value > 0 ? E7Theme.Amber : E7Theme.Muted,
+                new Rectangle(x, 0, columnWidth, valueHeight), value > 0 ? E7Theme.Text : E7Theme.Muted,
                 TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
             TextRenderer.DrawText(e.Graphics, ShortName(stat), labelFont,
                 new Rectangle(x, track.Bottom + Px(2), columnWidth, labelHeight), E7Theme.Muted,

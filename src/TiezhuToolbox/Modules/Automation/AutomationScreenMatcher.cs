@@ -86,6 +86,14 @@ public sealed class AutomationScreenMatcher : IDisposable
         };
 
     private readonly Dictionary<AutomationTemplate, Mat> _templates = new();
+    private static readonly AutomationTemplate[] TargetButtons =
+    [
+        AutomationTemplate.Target3,
+        AutomationTemplate.Target6,
+        AutomationTemplate.Target9,
+        AutomationTemplate.Target12,
+        AutomationTemplate.Target15,
+    ];
 
     public AutomationScreenMatcher()
     {
@@ -103,22 +111,27 @@ public sealed class AutomationScreenMatcher : IDisposable
     {
         ValidateAspectRatio(screenshot);
         using var source = DecodeBitmap(screenshot, ImreadModes.Grayscale);
-        return DetectScreenCore(source, screenshot.Width, screenshot.Height, out confidence);
+        using var prepared = new PreparedFrame(this, Normalize(source), screenshot.Width, screenshot.Height);
+        return prepared.DetectScreen(out confidence);
     }
 
     /// <summary>DetectScreen 的内存 Mat 重载：接受 3 通道 BGR 帧，避免位图重新编码再解码。</summary>
     public AutomationGameScreen DetectScreen(Mat screenshot, out double confidence)
     {
-        ValidateAspectRatio(screenshot.Width, screenshot.Height);
-        using var source = ToGrayscale(screenshot);
-        return DetectScreenCore(source, screenshot.Width, screenshot.Height, out confidence);
+        using var prepared = Prepare(screenshot);
+        return prepared.DetectScreen(out confidence);
     }
 
-    private AutomationGameScreen DetectScreenCore(Mat graySource, int sourceWidth, int sourceHeight, out double confidence)
+    internal PreparedFrame Prepare(Mat screenshot)
     {
-        // 归一化一次，全部模板匹配复用，避免每个按钮各缩放一遍原图。
-        using var normalized = Normalize(graySource);
-        var reward = FindNormalized(normalized, AutomationTemplate.RewardTitle, sourceWidth, sourceHeight);
+        ValidateAspectRatio(screenshot.Width, screenshot.Height);
+        using var source = ToGrayscale(screenshot);
+        return new PreparedFrame(this, Normalize(source), screenshot.Width, screenshot.Height);
+    }
+
+    private static AutomationGameScreen DetectScreenCore(PreparedFrame prepared, out double confidence)
+    {
+        var reward = prepared.Find(AutomationTemplate.RewardTitle);
         if (reward.IsMatch())
         {
             confidence = reward.Confidence;
@@ -126,8 +139,8 @@ public sealed class AutomationScreenMatcher : IDisposable
         }
 
         // 确认弹窗会保留并压暗底层强化界面，因此必须先于普通页面判断。
-        var sellConfirmation = FindNormalized(normalized, AutomationTemplate.SellConfirmTitle, sourceWidth, sourceHeight);
-        var extractConfirmation = FindNormalized(normalized, AutomationTemplate.ExtractConfirmTitle, sourceWidth, sourceHeight);
+        var sellConfirmation = prepared.Find(AutomationTemplate.SellConfirmTitle);
+        var extractConfirmation = prepared.Find(AutomationTemplate.ExtractConfirmTitle);
         if (sellConfirmation.IsMatch() || extractConfirmation.IsMatch())
         {
             if (sellConfirmation.Confidence >= extractConfirmation.Confidence)
@@ -140,29 +153,22 @@ public sealed class AutomationScreenMatcher : IDisposable
             return AutomationGameScreen.ExtractConfirmation;
         }
 
-        var backpack = FindNormalized(normalized, AutomationTemplate.BackpackTitle, sourceWidth, sourceHeight);
-        var enhance = FindNormalized(normalized, AutomationTemplate.EnhanceTitle, sourceWidth, sourceHeight);
-        var popupConfidence = new[]
-        {
-            AutomationTemplate.Target3,
-            AutomationTemplate.Target6,
-            AutomationTemplate.Target9,
-            AutomationTemplate.Target12,
-            AutomationTemplate.Target15,
-        }.Max(template => FindNormalized(normalized, template, sourceWidth, sourceHeight).Confidence);
-
-        if (enhance.IsMatch() && popupConfidence >= DefaultConfidenceThreshold)
-        {
-            confidence = Math.Min(enhance.Confidence, popupConfidence);
-            return AutomationGameScreen.AutoRegisterPopup;
-        }
-
+        var enhance = prepared.Find(AutomationTemplate.EnhanceTitle);
         if (enhance.IsMatch())
         {
+            // 登记弹窗本就要求强化标题成立。仅此时匹配五个档位，保留原来的最高置信度判定。
+            var popupConfidence = TargetButtons.Max(template => prepared.Find(template).Confidence);
+            if (popupConfidence >= DefaultConfidenceThreshold)
+            {
+                confidence = Math.Min(enhance.Confidence, popupConfidence);
+                return AutomationGameScreen.AutoRegisterPopup;
+            }
+
             confidence = enhance.Confidence;
             return AutomationGameScreen.EnhanceEquipment;
         }
 
+        var backpack = prepared.Find(AutomationTemplate.BackpackTitle);
         if (backpack.IsMatch())
         {
             confidence = backpack.Confidence;
@@ -171,6 +177,31 @@ public sealed class AutomationScreenMatcher : IDisposable
 
         confidence = Math.Max(backpack.Confidence, enhance.Confidence);
         return AutomationGameScreen.Unknown;
+    }
+
+    /// <summary>仅复用同一截图的归一化灰度图和模板结果。</summary>
+    internal sealed class PreparedFrame(
+        AutomationScreenMatcher matcher, Mat normalized, int sourceWidth, int sourceHeight) : IDisposable
+    {
+        private readonly Dictionary<AutomationTemplate, AutomationTemplateMatch> _matches = new();
+        private bool? _hasMaterials;
+
+        public AutomationGameScreen DetectScreen(out double confidence) => DetectScreenCore(this, out confidence);
+
+        public AutomationTemplateMatch Find(AutomationTemplate template)
+        {
+            if (!_matches.TryGetValue(template, out var match))
+            {
+                match = matcher.FindNormalized(normalized, template, sourceWidth, sourceHeight);
+                _matches.Add(template, match);
+            }
+            return match;
+        }
+
+        public bool HasRegisteredMaterials(Mat source)
+            => _hasMaterials ??= matcher.HasRegisteredMaterials(source);
+
+        public void Dispose() => normalized.Dispose();
     }
 
     public AutomationTemplateMatch Find(Bitmap screenshot, AutomationTemplate id)

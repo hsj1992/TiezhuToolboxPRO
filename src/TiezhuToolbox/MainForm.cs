@@ -8,19 +8,21 @@ public partial class MainForm : Form
     private const int WmHotKey = 0x0312;
     private const int RecognitionHotKeyId = 0x547A;
 
-    private static readonly Color AccentColor = Color.FromArgb(26, 115, 232);
-    private static readonly Color TextDarkColor = Color.FromArgb(32, 33, 36);
+    private static Color AccentColor => E7Theme.AccentText;
+    private static Color TextDarkColor => E7Theme.Text;
     private static readonly Font HeroNameFont = new("Microsoft YaHei UI", 9.75F, FontStyle.Bold);
     private static readonly Font HeroScoreFont = new("Microsoft YaHei UI", 9F);
 
     // 强化建议徽章配色：继续强化=绿，赌速度=橙，重铸=紫，放弃=红，无法判断=灰
-    private static readonly Color AdviceContinueColor = Color.FromArgb(52, 168, 83);
-    private static readonly Color AdviceGambleColor = Color.FromArgb(245, 124, 0);
-    private static readonly Color AdviceReforgeColor = Color.FromArgb(142, 36, 170);
-    private static readonly Color AdviceGiveUpColor = Color.FromArgb(217, 48, 37);
-    private static readonly Color AdviceNoneColor = Color.FromArgb(95, 99, 104);
+    private static Color AdviceContinueColor => E7Theme.Green;
+    private static Color AdviceGambleColor => E7Theme.Amber;
+    private static Color AdviceReforgeColor => E7Theme.Purple;
+    private static Color AdviceGiveUpColor => E7Theme.Red;
+    private static Color AdviceNoneColor => E7Theme.Muted;
 
     private string? _lastScreenshotPath;
+    private byte[]? _lastPreviewPng;
+    private int _previewGeneration;
     private Modules.Ocr.EquipmentInfo? _lastInfo;
     private Modules.Ocr.EquipmentValidationResult? _lastValidation;
     private readonly Modules.Ocr.ContinuousFrameGate _continuousFrameGate = new();
@@ -43,6 +45,8 @@ public partial class MainForm : Form
 
     public MainForm()
     {
+        E7Theme.SetMode(_settings.NightMode);
+        HandleCreated += (_, _) => E7Theme.ApplyCaption(this);
         InitializeComponent();
         _layoutDpi = Math.Max(96, DeviceDpi);
         using var iconStream = typeof(MainForm).Assembly.GetManifestResourceStream("TiezhuToolbox.AppIcon.ico");
@@ -66,7 +70,7 @@ public partial class MainForm : Form
             return;
         using var operation = TrackOperation();
         // 按 DPI 限制最小宽度，保证设备选择与地址连接两组控件不会重叠。
-        MinimumSize = new Size(ScalePixel(1048), ScalePixel(600));
+        MinimumSize = new Size(ScalePixel(1048), ScalePixel(650));
         await RefreshDeviceListAsync();
         if (IsDisposed || Disposing)
             return;
@@ -82,7 +86,7 @@ public partial class MainForm : Form
         if (_shutdownRequested)
             return;
         using var operation = TrackOperation();
-        if (_isAdbBusy || IsAutomationRunning || IsDisposed || Disposing
+        if (_isAdbBusy || IsAutoEnhancing || IsDisposed || Disposing
             || AdbHelper.FindAdbPath() == null || _settings.SavedAdbAddresses.Count == 0)
             return;
 
@@ -133,7 +137,7 @@ public partial class MainForm : Form
         if (_shutdownRequested)
             return;
         using var operation = TrackOperation();
-        if (_isAdbBusy || IsAutomationRunning || IsDisposed || Disposing)
+        if (_isAdbBusy || IsAutoEnhancing || IsDisposed || Disposing)
             return;
         if (AdbHelper.FindAdbPath() == null)
         {
@@ -186,8 +190,9 @@ public partial class MainForm : Form
                     "unauthorized" => "未授权",
                     _ => device.State,
                 };
-                var model = string.IsNullOrWhiteSpace(device.Model) ? "" : $"  {device.Model}";
-                comboDevices.Items.Add($"{device.Serial}  [{state}]{model}");
+                var model = string.IsNullOrWhiteSpace(device.Model) ? "" : $" · {device.Model}";
+                var status = device.State == "device" ? "" : $" [{state}]";
+                comboDevices.Items.Add($"{device.Serial}{status}{model}");
             }
 
             // 手动连接优先选中目标在线设备；普通刷新只保留原选择，不按历史地址抢占设备。
@@ -274,7 +279,7 @@ public partial class MainForm : Form
         if (_shutdownRequested)
             return;
         using var operation = TrackOperation();
-        if (_isAdbBusy || IsAutomationRunning || IsDisposed || Disposing)
+        if (_isAdbBusy || IsAutoEnhancing || IsDisposed || Disposing)
             return;
         if (string.IsNullOrEmpty(address))
         {
@@ -368,14 +373,13 @@ public partial class MainForm : Form
     private void ApplyAdbControlAvailability(bool? overrideBusy = null)
     {
         var busy = overrideBusy ?? _isAdbBusy;
-        var available = !_shutdownRequested && !busy && !IsAutomationRunning;
+        var available = !_shutdownRequested && !busy && !IsAutoEnhancing;
         btnConnect.Enabled = available;
         btnRefresh.Enabled = available;
         txtAddress.Enabled = available;
         comboDevices.Enabled = available;
         btnCaptureRecognize.Enabled = available && !_isRecognizing;
         _btnAutoStart.Enabled = available;
-        _btnStarForgeStart.Enabled = available;
     }
 
     /// <summary>
@@ -408,6 +412,7 @@ public partial class MainForm : Form
         var device = _devices[deviceIndex];
 
         _isRecognizing = true;
+        PauseRecognitionPolling();
         var isContinuous = chkContinuousRecognition.Checked;
         if (!isContinuous)
             btnCaptureRecognize.Enabled = false;
@@ -423,16 +428,15 @@ public partial class MainForm : Form
                 UpdateStatus("正在截图...");
 
             currentFrame = await CaptureFrameAsync(device.Serial, cancellationToken);
-            if (isContinuous && _continuousFrameGate.TryReuse(
-                    currentFrame.Mat, device.Serial, DateTime.UtcNow, out _))
+            // 导航会切到转换页，缓存记录的是用户导航前看到的入口帧。
+            var entryFingerprint = Modules.Ocr.ContinuousFrameGate.Fingerprint(currentFrame.Mat, out var entryPanel);
+            if (isContinuous && _continuousFrameGate.TrySkip(
+                    currentFrame.Mat, device.Serial, DateTime.UtcNow, entryFingerprint, entryPanel))
             {
-                UpdateStatus($"画面未变化，已跳过识别（连续 {_continuousFrameGate.ConsecutiveSkips} 次）");
+                ReportUnchangedFrame(overlay: false);
                 return;
             }
 
-            // 导航会把画面切到转换页。缓存必须记住用户停留的这一帧，下一轮才能认出还是同一件。
-            var entryFingerprint = Modules.Ocr.ContinuousFrameGate.Fingerprint(currentFrame.Mat);
-            var entryPanel = Modules.Ocr.ImagePreprocessor.GetEquipmentPanelRect(currentFrame.Mat);
             var entryWidth = currentFrame.Width;
             var entryHeight = currentFrame.Height;
 
@@ -444,6 +448,23 @@ public partial class MainForm : Form
             var templateDirEarly = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Assets", "Templates");
             _ocrEngine ??= new Modules.Ocr.OcrEngine(templateDirEarly);
             cancellationToken.ThrowIfCancellationRequested();
+            // 强化界面左下角已锁时，锁会盖住图标等级。先点开，再用新画面做识别。
+            var enhanceLock = await Task.Run(() => _ocrEngine.FindEnhanceScreenLockedButton(currentFrame.Mat), cancellationToken);
+            if (enhanceLock.HasValue)
+            {
+                UpdateStatus("强化界面装备已锁，先解锁再识别等级...");
+                var locked = enhanceLock.Value;
+                lockToggle = locked;
+                unlockedForRecognition = true;
+                await Task.Run(() =>
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    AdbHelper.Tap(device.Serial, locked.X + locked.Width / 2, locked.Y + locked.Height / 2);
+                }, cancellationToken);
+                await Task.Delay(500, cancellationToken);
+                currentFrame = await ReplaceFrameAsync(currentFrame, device.Serial, cancellationToken);
+            }
+
             var convertButton = await Task.Run(() => _ocrEngine.FindConvertButton(currentFrame.Mat), cancellationToken);
             if (convertButton.HasValue)
             {
@@ -517,6 +538,7 @@ public partial class MainForm : Form
                 return;
             }
 
+            var previousValidation = _lastValidation;
             _lastValidation = Modules.Ocr.EquipmentValidator.Validate(info);
             _continuousFrameGate.Commit(
                 entryFingerprint,
@@ -528,13 +550,16 @@ public partial class MainForm : Form
                 _lastValidation.AllowsAutomaticAction,
                 DateTime.UtcNow);
 
-            var resultChanged = _lastInfo == null || !_lastInfo.HasSameContent(info);
+            var resultChanged = _lastInfo == null || !_lastInfo.HasSameContent(info)
+                || previousValidation?.Status != _lastValidation.Status
+                || previousValidation?.Summary != _lastValidation.Summary;
 
             if (resultChanged)
             {
                 var uiStart = Modules.Ocr.OcrDiagnostics.Instance.Begin();
-                pictureBox.Image?.Dispose();
-                pictureBox.Image = currentFrame.CreatePreviewBitmap();
+                _lastPreviewPng = currentFrame.PngBytes;
+                if (pnlScreenshot.Visible)
+                    await ShowScreenshotPreviewAsync(currentFrame.PngBytes);
 
                 ShowEquipmentInfo(info);
                 UpdateStatus(RecognitionStatus(info));
@@ -617,7 +642,10 @@ public partial class MainForm : Form
                 using (var screen = await CaptureFrameAsync(device.Serial, cancellationToken))
                 {
                     var onBackpack = await Task.Run(() => _ocrEngine.HasBackpackTitle(screen.Mat), cancellationToken);
-                    var advice = EvaluateAdvice(info).Advice;
+                    var lockOptions = CaptureEvaluationOptions();
+                    var lockInfo = info.Copy();
+                    var advice = (await Task.Run(() => Modules.Recommend.EquipmentEvaluationService.AnalyzeAdvice(
+                        lockInfo, lockOptions), cancellationToken)).Advice;
                     var trustAdvice = _lastValidation?.AllowsAutomaticAction == true;
                     // 读数存疑时不按建议改锁。识别前解过锁的，先把锁还回去。
                     var shouldLock = onBackpack && (trustAdvice
@@ -662,6 +690,36 @@ public partial class MainForm : Form
                     }
                 }
             }
+            else if (unlockedForRecognition && !isContinuous && IsValidEquipmentResult(info))
+            {
+                var lockOptions = CaptureEvaluationOptions();
+                var lockInfo = info.Copy();
+                var advice = (await Task.Run(() => Modules.Recommend.EquipmentEvaluationService.AnalyzeAdvice(
+                    lockInfo, lockOptions), cancellationToken)).Advice;
+                var trustAdvice = _lastValidation?.AllowsAutomaticAction == true;
+                var shouldLock = trustAdvice
+                    ? Modules.Recommend.EnhancementAdvisor.ShouldRestoreEquipmentLock(advice)
+                    : true;
+                if (shouldLock)
+                {
+                    using var screen = await CaptureFrameAsync(device.Serial, cancellationToken);
+                    var alreadyLocked = await Task.Run(() => _ocrEngine.FindEnhanceScreenLockedButton(screen.Mat), cancellationToken);
+                    var unlockedButton = alreadyLocked.HasValue
+                        ? null
+                        : await Task.Run(() => _ocrEngine.FindEnhanceScreenUnlockedButton(screen.Mat), cancellationToken);
+                    if (!alreadyLocked.HasValue && unlockedButton is Rectangle toggle)
+                    {
+                        UpdateStatus("等级已识别，正在重新上锁...");
+                        await Task.Run(() =>
+                        {
+                            cancellationToken.ThrowIfCancellationRequested();
+                            AdbHelper.Tap(device.Serial, toggle.X + toggle.Width / 2, toggle.Y + toggle.Height / 2);
+                        }, cancellationToken);
+                        await RecordNavDelayAsync(500, cancellationToken);
+                        UpdateStatus("已重新上锁");
+                    }
+                }
+            }
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -686,8 +744,101 @@ public partial class MainForm : Form
             currentFrame?.Dispose();
             _isRecognizing = false;
             if (!IsDisposed)
+            {
                 ApplyAdbControlAvailability();
+                ArmRecognitionTimers();
+            }
         }
+    }
+
+    /// <summary>画面没变时不必每轮改底栏文字。第一次跳过和之后每 5 次再写一次。</summary>
+    private void ReportUnchangedFrame(bool overlay)
+    {
+        var skips = _continuousFrameGate.ConsecutiveSkips;
+        if (skips != 1 && skips % 5 != 0)
+            return;
+        if (overlay)
+            PublishOverlayStatus($"画面未变化 · {HotKeyLabel()}");
+        else
+            UpdateStatus($"画面未变化，已跳过识别（连续 {skips} 次）");
+    }
+
+    /// <summary>
+    /// 截图面板收起时不解码。展开时在后台缩到预览区尺寸，界面线程只接收画好的图。
+    /// </summary>
+    private async Task ShowScreenshotPreviewAsync(byte[] png)
+    {
+        if (!pnlScreenshot.Visible || png.Length == 0 || IsDisposed || !IsHandleCreated)
+            return;
+        var generation = ++_previewGeneration;
+        var width = pictureBox.ClientSize.Width;
+        var height = pictureBox.ClientSize.Height;
+        if (width < 32 || height < 32)
+        {
+            width = Math.Max(width, 960);
+            height = Math.Max(height, 540);
+        }
+        Bitmap bitmap;
+        try
+        {
+            bitmap = await Task.Run(
+                () => Modules.Ocr.ImagePreprocessor.CreateScaledPreview(png, width, height),
+                _shutdownCancellation.Token);
+        }
+        catch (OperationCanceledException)
+        {
+            return;
+        }
+        catch (Exception ex)
+        {
+            WriteDebugLog("截图预览生成失败：" + ex.Message);
+            return;
+        }
+
+        void Apply()
+        {
+            if (generation != _previewGeneration || IsDisposed)
+            {
+                bitmap.Dispose();
+                return;
+            }
+            var previous = pictureBox.Image;
+            pictureBox.Image = bitmap;
+            previous?.Dispose();
+        }
+
+        if (InvokeRequired)
+            BeginInvoke(Apply);
+        else
+            Apply();
+    }
+
+    /// <summary>识别进行中停掉轮询，避免上一轮还没结束就排下一轮。</summary>
+    private void PauseRecognitionPolling()
+    {
+        continuousRecognitionTimer.Stop();
+        _overlayTimer?.Stop();
+    }
+
+    /// <summary>从现在起重新计算最短间隔。识别进行中不启动，由该轮 finally 再计时。</summary>
+    private void ArmRecognitionTimers()
+    {
+        if (_isRecognizing || IsDisposed)
+            return;
+        UpdateOverlayTimerInterval();
+        var milliseconds = Math.Max(100, (int)(numRecognitionInterval.Value * 1000));
+        continuousRecognitionTimer.Interval = milliseconds;
+        var overlayPolling = IsOverlayOpen && !_shutdownRequested && !IsAutoEnhancing;
+        if (_overlayTimer != null)
+        {
+            _overlayTimer.Stop();
+            if (overlayPolling)
+                _overlayTimer.Start();
+        }
+        continuousRecognitionTimer.Stop();
+        if (!_shutdownRequested && IsEquipmentTabActive && !IsAutoEnhancing
+            && chkContinuousRecognition.Checked && !overlayPolling)
+            continuousRecognitionTimer.Start();
     }
 
     /// <summary>截取一帧并计入截图分段：PNG 字节一次解码，点击后的页面证据必须来自新帧。</summary>
@@ -767,8 +918,7 @@ public partial class MainForm : Form
     {
         if (_isLoadingSettings)
             return;
-        continuousRecognitionTimer.Enabled = IsEquipmentTabActive && chkContinuousRecognition.Checked && !IsOverlayOpen;
-        UpdateOverlayTimerInterval();
+        ArmRecognitionTimers();
         if (!chkContinuousRecognition.Checked)
             _continuousFrameGate.Invalidate();
         SaveSettingsFromControls();
@@ -779,8 +929,12 @@ public partial class MainForm : Form
 
     private void numRecognitionInterval_ValueChanged(object sender, AntdUI.DecimalEventArgs e)
     {
-        continuousRecognitionTimer.Interval = Math.Max(100, (int)(numRecognitionInterval.Value * 1000));
-        UpdateOverlayTimerInterval();
+        if (_isLoadingSettings)
+        {
+            continuousRecognitionTimer.Interval = Math.Max(100, (int)(numRecognitionInterval.Value * 1000));
+            return;
+        }
+        ArmRecognitionTimers();
         SaveSettingsFromControls();
     }
 
@@ -840,32 +994,27 @@ public partial class MainForm : Form
         _mainTabs.SelectedIndex = 0;
         pnlScreenshot.Visible = !pnlScreenshot.Visible;
         btnToggleShot.Text = pnlScreenshot.Visible ? "收起截图" : "查看截图";
+        if (pnlScreenshot.Visible && _lastPreviewPng != null)
+            _ = ShowScreenshotPreviewAsync(_lastPreviewPng);
     }
 
     private void ShowEquipmentInfo(Modules.Ocr.EquipmentInfo info)
     {
         _lastInfo = info;
-        RefreshEquipmentEvaluation();
+        RequestEquipmentEvaluation(debounce: false);
     }
 
-    /// <summary>按当前设置刷新装备分数、副属性说明、强化建议和套装需求。</summary>
-    private void RefreshEquipmentEvaluation()
+    /// <summary>在 UI 线程一次性应用后台完成的评估，不在渲染期间重新匹配。</summary>
+    private void ApplyEquipmentPresentation(Modules.Recommend.EquipmentPresentation presentation)
     {
-        if (_lastInfo == null)
-        {
-            PublishOverlaySnapshot();
-            return;
-        }
-
-        var evaluateStart = Modules.Ocr.OcrDiagnostics.Instance.Begin();
-        var info = _lastInfo;
-        var simulation = GetConversionSimulation(info);
+        var info = presentation.Evaluation.Original;
+        var simulation = presentation.Evaluation.Conversion;
         // 转换方向是执行建议，始终展示；估算依据仍可悬停或展开查看。
         _conversionSummary.Text = simulation.Description.Split("（上级转换石", StringSplitOptions.None)[0];
         _conversionSummary.Visible = simulation.Applied;
         toolTip.SetToolTip(_conversionSummary, simulation.Description);
-        var original = Modules.Recommend.ConversionStoneSimulator.WithoutConversionForEvaluation(info);
-        var showScoreComparison = simulation.Applied && _chkConversionPreferProfileScore.Checked;
+        var original = presentation.Evaluation.UnconvertedRoute;
+        var showScoreComparison = presentation.Secondary != null;
         var shownScore = simulation.Applied ? simulation.Score : info.Score;
 
         var meta = $"等级 {info.Level} · 强化 +{info.EnhanceLevel}";
@@ -881,7 +1030,7 @@ public partial class MainForm : Form
 
         Color qualityColor;
         if (info.Quality.Contains("传说", StringComparison.Ordinal))
-            qualityColor = E7Theme.Red;
+            qualityColor = E7Theme.Legendary;
         else if (info.Quality.Contains("英雄", StringComparison.Ordinal))
             qualityColor = E7Theme.Purple;
         else
@@ -889,8 +1038,8 @@ public partial class MainForm : Form
 
         lblEquipmentTitle.ForeColor = qualityColor;
         lblMeta.ForeColor = info.EnhanceLevel == 15
-            ? Color.FromArgb(217, 119, 6)
-            : Color.FromArgb(95, 99, 104);
+            ? E7Theme.Amber
+            : E7Theme.Muted;
 
         if (showScoreComparison)
         {
@@ -941,14 +1090,14 @@ public partial class MainForm : Form
             _picSetIcon.Image = null;
         }
 
-        var advice = UpdateAdvice();
+        var advice = presentation.Evaluation.Advice;
+        UpdateAdvice(advice);
         if (advice.UsesUnconvertedRoute && !showScoreComparison)
         {
             lblScoreValue.Text = original.Score.ToString("0.##");
             lblScoreCaption.Text = info.Level == 85 ? "重铸分数" : "装备分数";
         }
-        RefreshDemandRoute(info, simulation, advice);
-        Modules.Ocr.OcrDiagnostics.Instance.RecordEvaluate(evaluateStart);
+        RefreshDemandRoute(presentation);
         PublishOverlaySnapshot();
     }
 
@@ -979,27 +1128,19 @@ public partial class MainForm : Form
             !string.IsNullOrWhiteSpace(sub.Value));
     }
 
-    private Modules.Recommend.EnhanceAdviceResult EvaluateAdvice(Modules.Ocr.EquipmentInfo info)
-        => Modules.Recommend.EquipmentEvaluationService.AnalyzeAdvice(
-            info, CaptureEvaluationOptions(), GetConversionSimulation(info));
-
-    /// <summary>按当前阈值计算并展示强化建议（识别完成或阈值变更时调用）。</summary>
-    private Modules.Recommend.EnhanceAdviceResult UpdateAdvice()
+    /// <summary>只展示本次请求已经算好的建议。</summary>
+    private void UpdateAdvice(Modules.Recommend.EnhanceAdviceResult result)
     {
-        if (_lastInfo == null)
-            return new(Modules.Recommend.EnhanceAdvice.None, string.Empty, string.Empty);
-
-        var result = EvaluateAdvice(_lastInfo);
         if (_lastValidation is { AllowsAutomaticAction: false } validation)
         {
             lblAdviceBadge.Text = "需复核";
             lblAdviceBadge.ForeColor = E7Theme.Amber;
-            lblAdviceBadge.BackColor = E7Theme.Raised;
+            lblAdviceBadge.BackColor = E7Theme.WarningSurface;
             var explanation = validation.Summary + "。以下建议仅供对照，不会用于自动处置。" + result.Detail;
             lblAdviceDetail.Text = FormatEquipmentExplanation(explanation);
             toolTip.SetToolTip(lblAdviceDetail, explanation);
             toolTip.SetToolTip(lblAdviceBadge, explanation);
-            return result;
+            return;
         }
 
         lblAdviceBadge.Text = result.Text;
@@ -1013,11 +1154,10 @@ public partial class MainForm : Form
             Modules.Recommend.EnhanceAdvice.GiveUpFixedMain => E7Theme.Red,
             _ => E7Theme.Muted,
         };
-        lblAdviceBadge.BackColor = E7Theme.Raised;
+        lblAdviceBadge.BackColor = E7Theme.TintFor(lblAdviceBadge.ForeColor);
         lblAdviceDetail.Text = FormatEquipmentExplanation(result.Detail);
         toolTip.SetToolTip(lblAdviceDetail, result.Detail);
         toolTip.SetToolTip(lblAdviceBadge, result.Detail);
-        return result;
     }
 
     // 说明按语义分行，控件再按当前宽度自动折行，避免分数、目标和条件挤成一段。
@@ -1030,205 +1170,16 @@ public partial class MainForm : Form
     private void numThreshold_ValueChanged(object sender, AntdUI.DecimalEventArgs e)
     {
         SaveSettingsFromControls();
-        UpdateAdvice();
+        RefreshEquipmentEvaluation();
     }
 
-    /// <summary>根据识别出的装备信息，展示当前套装最匹配的属性子类及英雄配装。</summary>
+    /// <summary>把后台已经算好的推荐交给自绘列表。内容键未变时列表自己跳过重排。</summary>
     private void ShowDemandRecommendations(
-        Modules.Ocr.EquipmentInfo info,
-        FlowLayoutPanel target)
+        Modules.Recommend.RecommendationPresentation presentation,
+        E7RecommendationList target)
     {
-        using var batch = new RecommendationLayoutBatch(target);
-        ClearRecommendationFlow(target);
-
-        var database = Modules.Recommend.DemandDatabase.Instance;
-        if (!database.IsLoaded)
-        {
-            lblHeroesTitle.Text = $"套装需求（数据未加载：{database.ErrorMessage}）";
-            AddRecommendationMessage(target, "需求数据未加载");
-            return;
-        }
-
-        var set = database.FindSet(info.SetName);
-        if (set == null)
-        {
-            lblHeroesTitle.Text = "套装需求（套装未识别）";
-            AddRecommendationMessage(target, "未识别到套装");
-            return;
-        }
-        var profiles = Modules.Recommend.SetProfileMatcher.GetProfiles(
-            set, includeDisabledCustomProfiles: true);
-        if (profiles.Count == 0)
-        {
-            lblHeroesTitle.Text = $"{set.Name}需求（暂无数据）";
-            AddRecommendationMessage(target, "该套装暂无需求数据");
-            return;
-        }
-        if (Modules.Recommend.SetProfileMatcher.GetMatchableProfiles(
-                set, _disabledDemandProfiles).Count == 0)
-        {
-            lblHeroesTitle.Text = $"{set.Name}需求（全部子类已停用）";
-            AddRecommendationMessage(target, "全部属性子类已停用");
-            return;
-        }
-
-        var recommendations = Modules.Recommend.SetProfileMatcher.Match(
-            info, disabledProfileKeys: _disabledDemandProfiles,
-            necklaceMainStatRule: _chkCriticalNecklaceMainStatRule.Checked,
-            offStatPenaltyScale: Modules.Recommend.ProgressionPolicy.For(_settings.ProgressionPreset).OffStatPenaltyScale);
-        lblHeroesTitle.Text = recommendations.Count > 0
-            ? $"{set.Name}适用子类"
-            : $"{set.Name}需求（装备属性无匹配）";
-        if (recommendations.Count == 0)
-        {
-            AddRecommendationMessage(target, "装备属性暂无匹配子类");
-            return;
-        }
-
-        var cardWidth = Math.Max(1, target.ClientSize.Width - target.Padding.Horizontal);
-        foreach (var rec in recommendations)
-        {
-            var visibleHeroes = rec.Heroes.Take(3).ToList();
-            var heroRowHeight = ScalePixel(74);
-            var profileHeaderHeight = ScalePixel(78);
-            var heroesTitleHeight = ScalePixel(22);
-            var footerHeight = rec.Heroes.Count > visibleHeroes.Count ? ScalePixel(20) : 0;
-            var cardHeight = profileHeaderHeight + heroesTitleHeight
-                             + visibleHeroes.Count * heroRowHeight + footerHeight + ScalePixel(8);
-            var card = new E7CardPanel
-            {
-                Width = cardWidth,
-                Height = cardHeight,
-                Margin = new Padding(0, 0, 0, ScalePixel(8)),
-                BackColor = E7Theme.Surface,
-            };
-            var nameLabel = new Label
-            {
-                Text = rec.ProfileName,
-                Location = new Point(ScalePixel(12), ScalePixel(9)),
-                Size = new Size(cardWidth - ScalePixel(145), ScalePixel(24)),
-                Font = new Font("Microsoft YaHei UI", 11F, FontStyle.Bold),
-                ForeColor = E7Theme.Text,
-                AutoEllipsis = true,
-            };
-            var scoreLabel = new Label
-            {
-                Text = $"{rec.Score:0.#}%",
-                Location = new Point(cardWidth - ScalePixel(116), ScalePixel(9)),
-                Size = new Size(ScalePixel(82), ScalePixel(24)),
-                Font = new Font("Microsoft YaHei UI", 12F, FontStyle.Bold),
-                ForeColor = E7Theme.Amber,
-                TextAlign = ContentAlignment.MiddleRight,
-            };
-            var statsLabel = new Label
-            {
-                Text = rec.ProfileId.StartsWith("custom-", StringComparison.Ordinal)
-                    ? $"命中：{string.Join("、", rec.MatchedStats)}　手动属性子类"
-                    : $"命中：{string.Join("、", rec.MatchedStats)}　需求权重 {rec.DemandWeight:0.##}",
-                Location = new Point(ScalePixel(12), ScalePixel(37)),
-                Size = new Size(cardWidth - ScalePixel(24), ScalePixel(20)),
-                ForeColor = E7Theme.Muted,
-                AutoEllipsis = true,
-            };
-            var mainLabel = new Label
-            {
-                Text = string.IsNullOrWhiteSpace(rec.MainStatContribution)
-                    ? "左三固定主属性不参与匹配"
-                    : rec.MainStatContribution,
-                Location = new Point(ScalePixel(12), ScalePixel(60)),
-                Size = new Size(cardWidth - ScalePixel(24), ScalePixel(18)),
-                ForeColor = E7Theme.Muted,
-                AutoEllipsis = true,
-            };
-            var heroesTitle = new Label
-            {
-                Text = visibleHeroes.Count == 0 ? "暂无英雄配装" : "适配英雄（前 3 名）",
-                Location = new Point(ScalePixel(12), ScalePixel(76)),
-                Size = new Size(cardWidth - ScalePixel(24), heroesTitleHeight),
-                Font = new Font("Microsoft YaHei UI", 9F, FontStyle.Bold),
-                ForeColor = E7Theme.Gold,
-                AutoEllipsis = true,
-            };
-            card.Controls.Add(nameLabel);
-            card.Controls.Add(scoreLabel);
-            card.Controls.Add(statsLabel);
-            card.Controls.Add(mainLabel);
-            card.Controls.Add(heroesTitle);
-
-            var y = profileHeaderHeight + heroesTitleHeight;
-            foreach (var hero in visibleHeroes)
-            {
-                var row = CreateHeroBuildRecommendationRow(
-                    hero, cardWidth - ScalePixel(4), heroRowHeight, y);
-                card.Controls.Add(row);
-                y += heroRowHeight;
-            }
-            if (footerHeight > 0)
-            {
-                var footer = new Label
-                {
-                    Text = $"其余 {rec.Heroes.Count - visibleHeroes.Count} 名英雄配装已省略",
-                    Location = new Point(ScalePixel(12), y),
-                    Size = new Size(cardWidth - ScalePixel(24), footerHeight),
-                    ForeColor = E7Theme.Muted,
-                    AutoEllipsis = true,
-                };
-                card.Controls.Add(footer);
-            }
-            var measuredWidth = -1;
-            void LayoutCard()
-            {
-                // 高度由本方法计算，不能再因高度变化递归测量同一批文字。
-                if (measuredWidth == card.ClientSize.Width) return;
-                measuredWidth = card.ClientSize.Width;
-                card.SuspendLayout();
-                try
-                {
-                var width = Math.Max(1, card.ClientSize.Width - ScalePixel(24));
-                scoreLabel.Left = card.ClientSize.Width - scoreLabel.Width - ScalePixel(12);
-                nameLabel.Width = Math.Max(1, scoreLabel.Left - nameLabel.Left - ScalePixel(6));
-                var top = ScalePixel(9);
-                foreach (var label in new[] { nameLabel, statsLabel, mainLabel, heroesTitle })
-                {
-                    if (label != nameLabel) label.Width = width;
-                    label.AutoEllipsis = false;
-                    label.Top = top;
-                    label.Height = TextRenderer.MeasureText(label.Text, label.Font,
-                        new Size(label.Width, 0), TextFormatFlags.WordBreak | TextFormatFlags.TextBoxControl).Height;
-                    top += label.Height + ScalePixel(5);
-                }
-                foreach (var row in card.Controls.OfType<Panel>())
-                {
-                    row.Top = top;
-                    row.Width = card.ClientSize.Width - ScalePixel(4);
-                    top += row.Height;
-                }
-                var footer = card.Controls.OfType<Label>().LastOrDefault();
-                if (footerHeight > 0 && footer != null)
-                {
-                    footer.Top = top;
-                    footer.Width = width;
-                    top += footer.Height;
-                }
-                card.Height = top + ScalePixel(8);
-                }
-                finally { card.ResumeLayout(true); }
-            }
-            card.SizeChanged += (_, _) => LayoutCard();
-            LayoutCard();
-            target.Controls.Add(card);
-        }
-    }
-
-    private void AddRecommendationMessage(FlowLayoutPanel target, string message)
-    {
-        target.Controls.Add(new Label
-        {
-            AutoSize = true,
-            Text = message,
-            ForeColor = E7Theme.Muted,
-            Margin = new Padding(ScalePixel(2), ScalePixel(8), 0, 0),
-        });
+        lblHeroesTitle.Text = presentation.Title;
+        target.Apply(presentation, GetRecommendationAvatar);
     }
 
     private Panel CreateHeroBuildRecommendationRow(
@@ -1278,7 +1229,7 @@ public partial class MainForm : Form
             Text = $"样本 {hero.SampleShare:P1} · 需求 {hero.DemandContribution:0.###}",
             Location = new Point(textLeft, ScalePixel(50)),
             Size = new Size(Math.Max(1, scoreX - textLeft - ScalePixel(4)), ScalePixel(19)),
-            ForeColor = E7Theme.Gold,
+            ForeColor = E7Theme.AccentText,
             Font = HeroScoreFont,
             AutoEllipsis = true,
         };

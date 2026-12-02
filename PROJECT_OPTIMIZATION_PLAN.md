@@ -132,14 +132,13 @@
   - `src/TiezhuToolbox/MainForm.cs`
   - `src/TiezhuToolbox/MainForm.Tabs.cs`
   - `src/TiezhuToolbox/MainForm.AutoEnhance.cs`
-  - `src/TiezhuToolbox/MainForm.StarForge.cs`
   - `src/TiezhuToolbox/MainForm.GearScan.cs`
 - 当前问题：主窗体及分部文件体积较大，UI 事件、设备控制、识别、业务评估和任务生命周期耦合。
 - 建议抽取：
   - `AdbDeviceController`：设备发现、连接、历史地址；
   - `EquipmentRecognitionController`：截图、转换页导航、OCR、持续识别；
   - `EquipmentEvaluationService`：分数、强化建议、需求匹配、转换模拟；
-  - `AutomationTaskController`：自动强化和星之铁匠铺任务状态；
+  - `AutomationTaskController`：自动强化任务状态；
   - `SettingsController`：控件与 `AppSettings` 的双向映射。
 - 原则：第一阶段只抽取纯业务和无 UI 依赖逻辑，避免一次性大规模重构。
 
@@ -173,7 +172,6 @@
 - 文件：
   - `src/TiezhuToolbox/MainForm.Tabs.cs`
   - `src/TiezhuToolbox/MainForm.AutoEnhance.cs`
-  - `src/TiezhuToolbox/MainForm.StarForge.cs`
   - `src/TiezhuToolbox/MainForm.GearScan.cs`
 - 问题：窗体关闭时主要是发出取消信号，没有统一等待任务完成。
 - 方案：
@@ -182,7 +180,7 @@
   - 等待完成后释放 OCR、pktmon、ADB 相关资源；
   - UI 更新统一检查 `IsDisposed` 和句柄状态；
   - 防止窗体销毁后继续回调 UI。
-- 验证：在自动强化、星之铁匠铺、装备扫描运行中关闭窗口，确认后台进程退出且无未处理异常。
+- 验证：在自动强化和装备扫描运行中关闭窗口，确认后台进程退出且无未处理异常。
 
 ## 四、测试与发布体系
 

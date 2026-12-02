@@ -1,0 +1,15 @@
+{
+  "Level": 85,
+  "EnhanceLevel": 6,
+  "Quality": "传说武器",
+  "MainStatName": "攻击力",
+  "MainStatValue": "220",
+  "SetName": "速度套装",
+  "Score": 33,
+  "SubStats": [
+    { "Name": "速度", "Value": "4", "RollCount": 0 },
+    { "Name": "效果命中", "Value": "16%", "EnhanceValue": "+12%", "RollCount": 2 },
+    { "Name": "生命值", "Value": "4%", "RollCount": 0 },
+    { "Name": "攻击力", "Value": "5%", "RollCount": 0 }
+  ]
+}

@@ -2,7 +2,6 @@ using TiezhuToolbox.Modules.Ocr;
 using TiezhuToolbox.Modules.Recommend;
 using System.Text.Json;
 using TiezhuToolbox.Modules.Automation;
-using TiezhuToolbox.Modules.StarForge;
 using TiezhuToolbox.Modules.GearScan;
 using System.Windows.Forms;
 
@@ -12,6 +11,32 @@ if (OcrTest.ProcessRunnerRegression.TryRunHelper(args))
 if (args.Contains("--baili"))
 {
     OcrTest.BailiRegression.Run(args.Skip(Array.IndexOf(args, "--baili") + 1).FirstOrDefault());
+    return;
+}
+
+if (args.Contains("--integration-soak"))
+{
+    await OcrTest.IntegrationSoak.RunAsync(args.Skip(Array.IndexOf(args, "--integration-soak") + 1).ToArray());
+    return;
+}
+
+if (args.Contains("--workshop-smoke"))
+{
+    OcrTest.HeroWorkshopRegression.Run(args.Skip(Array.IndexOf(args, "--workshop-smoke") + 1).FirstOrDefault());
+    return;
+}
+
+if (args.Contains("--contour-benchmark"))
+{
+    var index = Array.IndexOf(args, "--contour-benchmark") + 1;
+    if (index >= args.Length) throw new ArgumentException("--contour-benchmark 后需要 JSON 输出路径");
+    OcrTest.ContourBenchmark.Run(args[index]);
+    return;
+}
+
+if (args.Contains("--ocr-experiment"))
+{
+    OcrTest.OcrExperiment.Run(args.Skip(Array.IndexOf(args, "--ocr-experiment") + 1).ToArray());
     return;
 }
 
@@ -31,6 +56,26 @@ if (args.Contains("--batch-experiment"))
 
 if (OcrTest.AdbToolbarRegression.TryRunHelper(args))
     return;
+
+if (args.Contains("--automation-replay"))
+{
+    var script = Array.IndexOf(args, "--automation-replay") + 1;
+    if (script >= args.Length) throw new ArgumentException("--automation-replay 后需要提供本地回放 JSON 脚本");
+    await OcrTest.AutomationReplay.RunAsync(args[script]);
+    return;
+}
+
+if (args.Contains("--ocr-confidence"))
+{
+    await OcrTest.OcrConfidenceRegression.RunAsync();
+    return;
+}
+
+if (args.Contains("--evaluation-smoke"))
+{
+    OcrTest.EquipmentEvaluationRegression.Run();
+    return;
+}
 
 if (args.Contains("--lifetime-smoke"))
 {
@@ -546,6 +591,26 @@ if (args.Contains("--gear-scan"))
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
         if (!serverPayloads.SetEquals(["AABBCCDD", "EEFF"]))
             throw new InvalidOperationException("国际服/中国服端口解码错误：" + string.Join(",", serverPayloads));
+        var chinaOnly = EpicSevenTransportDecoder.DecodeServerPayloads(pcapngPath, (ushort)5222);
+        if (chinaOnly.Count != 1 || Convert.ToHexString(chinaOnly[0]) != "EEFF")
+            throw new InvalidOperationException("指定服务端口后仍读到了其他方向的载荷");
+        var segments = PcapngPayloadExtractor.ReadTcpSegments(pcapngPath);
+        if (!segments.Select(segment => segment.PacketIndex).SequenceEqual(new[] { 0, 1, 3, 4 })
+            || segments[^1].Payload.Length != 0)
+            throw new InvalidOperationException("公开的 TCP 分段读取丢失了原始顺序或空载荷");
+
+        var damagedCapture = Path.Combine(testRoot, "damaged.pcapng");
+        var captureBytes = File.ReadAllBytes(pcapngPath);
+        captureBytes[^4] ^= 1;
+        File.WriteAllBytes(damagedCapture, captureBytes);
+        try
+        {
+            EpicSevenTransportDecoder.DecodeServerPayloads(damagedCapture, (ushort)5222);
+            throw new InvalidOperationException("端口筛选意外跳过了 PCAPNG 尾部损坏");
+        }
+        catch (InvalidDataException ex) when (ex.Message.Contains("首尾长度不一致", StringComparison.Ordinal))
+        {
+        }
 
         const string parserResponse = """
             {
@@ -674,31 +739,6 @@ if (args.Contains("--gear-scan"))
     {
         Directory.Delete(testRoot, recursive: true);
     }
-    return;
-}
-
-if (args.Contains("--star-forge"))
-{
-    var imagePath = args.SkipWhile(arg => arg != "--star-forge").Skip(1).FirstOrDefault()
-        ?? throw new ArgumentException("--star-forge 后必须提供星之铁匠铺截图路径");
-    using var bitmap = new Bitmap(imagePath);
-    using var ocr = new StarForgeOcrEngine();
-    var result = await ocr.RecognizeAsync(bitmap, CancellationToken.None);
-    Console.WriteLine(result.RawText);
-    foreach (var stat in result.Stats)
-        Console.WriteLine($"  {stat.StatName} {stat.DisplayValue}");
-    if (!result.IsReliable)
-        throw new InvalidOperationException(
-            $"星之铁匠铺识别不完整：screen={result.IsForgeScreen}, button={result.CanChange}, stats={result.Stats.Count}");
-    using var resized = new Bitmap(1920, 1080);
-    using (var graphics = Graphics.FromImage(resized))
-        graphics.DrawImage(bitmap, new Rectangle(0, 0, resized.Width, resized.Height));
-    var resizedResult = await ocr.RecognizeAsync(resized, CancellationToken.None);
-    if (!resizedResult.IsReliable
-        || !result.Stats.Select(stat => (stat.StatName, stat.Value))
-            .SequenceEqual(resizedResult.Stats.Select(stat => (stat.StatName, stat.Value))))
-        throw new InvalidOperationException("星之铁匠铺 OCR 未通过 1920×1080 分辨率缩放测试");
-    Console.WriteLine("星之铁匠铺 OCR 测试通过：原始截图与 1920×1080 缩放结果一致");
     return;
 }
 
@@ -862,6 +902,15 @@ if (args.Contains("--config-smoke"))
     Environment.SetEnvironmentVariable("TIEZHU_TOOLBOX_USER_ROOT", testRoot);
     try
     {
+        Directory.CreateDirectory(testRoot);
+        var settingsPath = Path.Combine(testRoot, "settings.json");
+        File.WriteAllText(settingsPath, """
+            {
+                "RightThreshold": 26,
+                "StarForgeMaximumChanges": 77,
+                "StarForgeTargets": [{ "Enabled": true, "StatName": "生命值", "MinimumValue": 250 }]
+            }
+            """);
         var persistedProfileKey = DemandDatabase.Instance.Sets
             .SelectMany(set => set.Profiles.Select(profile =>
                 SetProfileMatcher.CreateProfileKey(set.Code, profile.Id)))
@@ -936,22 +985,12 @@ if (args.Contains("--config-smoke"))
                     if ((bool)conversionPreferProfile.GetType().GetProperty("Checked")!.GetValue(conversionPreferProfile)!)
                         throw new InvalidOperationException("侧写加权分优先没有默认关闭");
                     conversionPreferProfile.GetType().GetProperty("Checked")!.SetValue(conversionPreferProfile, true);
-                    var starForgeMaximum = typeof(TiezhuToolbox.MainForm).GetField("_numStarForgeMaximumChanges",
-                        System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.GetValue(firstForm)!;
-                    starForgeMaximum.GetType().GetProperty("Value")!.SetValue(starForgeMaximum, 77M);
-                    var starForgeRows = (System.Collections.IList)typeof(TiezhuToolbox.MainForm)
-                        .GetField("_starForgeRows", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
-                        .GetValue(firstForm)!;
-                    var secondTarget = starForgeRows[1]!;
-                    secondTarget.GetType().GetProperty("Enabled")!.GetValue(secondTarget)!.GetType()
-                        .GetProperty("Checked")!.SetValue(secondTarget.GetType().GetProperty("Enabled")!.GetValue(secondTarget), true);
-                    secondTarget.GetType().GetProperty("Stat")!.GetValue(secondTarget)!.GetType()
-                        .GetProperty("SelectedValue")!.SetValue(secondTarget.GetType().GetProperty("Stat")!.GetValue(secondTarget), "生命值");
-                    secondTarget.GetType().GetProperty("Minimum")!.GetValue(secondTarget)!.GetType()
-                        .GetProperty("Value")!.SetValue(secondTarget.GetType().GetProperty("Minimum")!.GetValue(secondTarget), 250M);
                     typeof(TiezhuToolbox.MainForm).GetMethod("SetDemandProfileEnabled",
                             System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
                         .Invoke(firstForm, new object[] { persistedProfileKey, false });
+                    typeof(TiezhuToolbox.MainForm).GetMethod("ApplyTheme",
+                        System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
+                        .Invoke(firstForm, [true]);
                     typeof(TiezhuToolbox.MainForm).GetMethod("SaveSettingsFromControls",
                         System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.Invoke(firstForm, null);
                 }
@@ -1021,32 +1060,22 @@ if (args.Contains("--config-smoke"))
                     || loadedSettings.SavedAdbAddresses[7] != "127.0.0.1:16608")
                     throw new InvalidOperationException("ADB 地址历史语义不正确："
                         + string.Join(",", loadedSettings.SavedAdbAddresses));
-                var loadedStarForgeMaximum = typeof(TiezhuToolbox.MainForm).GetField("_numStarForgeMaximumChanges",
-                    System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.GetValue(secondForm)!;
-                var starForgeMaximumValue = (decimal)loadedStarForgeMaximum.GetType().GetProperty("Value")!
-                    .GetValue(loadedStarForgeMaximum)!;
-                var loadedStarForgeRows = (System.Collections.IList)typeof(TiezhuToolbox.MainForm)
-                    .GetField("_starForgeRows", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
-                    .GetValue(secondForm)!;
-                var loadedSecondTarget = loadedStarForgeRows[1]!;
-                var loadedSecondEnabledControl = loadedSecondTarget.GetType().GetProperty("Enabled")!.GetValue(loadedSecondTarget)!;
-                var loadedSecondStatControl = loadedSecondTarget.GetType().GetProperty("Stat")!.GetValue(loadedSecondTarget)!;
-                var loadedSecondMinimumControl = loadedSecondTarget.GetType().GetProperty("Minimum")!.GetValue(loadedSecondTarget)!;
-                var loadedSecondEnabled = (bool)loadedSecondEnabledControl.GetType().GetProperty("Checked")!.GetValue(loadedSecondEnabledControl)!;
-                var loadedSecondStat = loadedSecondStatControl.GetType().GetProperty("SelectedValue")!.GetValue(loadedSecondStatControl) as string;
-                var loadedSecondMinimum = (decimal)loadedSecondMinimumControl.GetType().GetProperty("Value")!.GetValue(loadedSecondMinimumControl)!;
-                if (value != 31M || level88Value != 33M || maxAutoValue != 17M
+                if (!TiezhuToolbox.E7Theme.IsNight || secondForm.BackColor != TiezhuToolbox.E7Theme.Background
+                    || value != 31M || loadedSettings.RightThreshold != 26M
+                    || level88Value != 33M || maxAutoValue != 17M
                     || disposalValue != "分解" || matchValue != 82M || stopOnValuableValue
                     || !heroicOnlyGambleSpeedValue
                     || speedSetRequiresSpeedValue || criticalNecklaceMainStatRuleValue
                     || !simulateConversionStoneValue
                     || !conversionPreferProfileValue
-                    || starForgeMaximumValue != 77M || !loadedSecondEnabled
-                    || loadedSecondStat != "生命值" || loadedSecondMinimum != 250M
                     || !loadedDisabledProfiles.Contains(persistedProfileKey)
                     || loadedAddress.Text != "127.0.0.1:5555" || gearScanMinimumValue != "+12"
                     || gearScanHeroFilterValue != "仅6星6觉醒")
                     throw new InvalidOperationException("软件设置重载结果不一致");
+                using var savedSettings = System.Text.Json.JsonDocument.Parse(File.ReadAllText(settingsPath));
+                if (savedSettings.RootElement.TryGetProperty("StarForgeMaximumChanges", out _)
+                    || savedSettings.RootElement.TryGetProperty("StarForgeTargets", out _))
+                    throw new InvalidOperationException("已移除功能的旧字段仍被写入配置");
             }
             catch (Exception ex)
             {
@@ -1058,7 +1087,7 @@ if (args.Contains("--config-smoke"))
         settingsThread.Join();
         if (settingsError != null)
             throw new InvalidOperationException("软件设置持久化测试失败", settingsError);
-        Console.WriteLine("配置持久化测试通过：强化规则与停用需求子类均可保存并恢复");
+        Console.WriteLine("配置持久化测试通过：旧配置可正常加载，主题、强化规则与停用需求子类均可保存并恢复");
     }
     finally
     {
@@ -1153,8 +1182,7 @@ if (args.Contains("--automation-smoke"))
         graphics.DrawImage(backpack, new Rectangle(0, 0, resized.Width, resized.Height));
     AssertScreen(resized, AutomationGameScreen.Backpack);
 
-    var automationTemplateDir = Path.GetFullPath(Path.Combine(
-        AppContext.BaseDirectory, "..", "..", "..", "..", "..", "src", "TiezhuToolbox", "Assets", "Templates"));
+    var automationTemplateDir = OcrTest.OcrInput.RepositoryPath("src", "TiezhuToolbox", "Assets", "Templates");
     using (var ocr = new OcrEngine(automationTemplateDir))
     {
         var info = await ocr.RecognizeAsync(imagePaths[1]);
@@ -1203,9 +1231,9 @@ if (args.Contains("--ui-smoke"))
                 System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)
                 ?? throw new InvalidOperationException("未找到主页签");
             var tabs = tabsField.GetValue(form) ?? throw new InvalidOperationException("主页签未初始化");
-            var pages = tabs.GetType().GetProperty("Pages")?.GetValue(tabs) as System.Collections.ICollection;
-            if (pages?.Count != 7)
-                throw new InvalidOperationException($"页签数量错误：{pages?.Count}");
+            var pageNames = ((AntdUI.Tabs)tabs).Pages.Cast<AntdUI.TabPage>().Select(page => page.Text);
+            if (!pageNames.SequenceEqual(["装备强化", "装备扫描", "装备分析", "自动强化", "需求分析", "软件设置"]))
+                throw new InvalidOperationException($"主页签与预期不符：{string.Join("、", pageNames)}");
 
             var selectedIndex = tabs.GetType().GetProperty("SelectedIndex")!;
             void CaptureTab(string name)
@@ -1303,11 +1331,11 @@ if (args.Contains("--ui-smoke"))
             var showDemand = typeof(TiezhuToolbox.MainForm).GetMethod("ShowDemandRecommendations",
                 System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)
                 ?? throw new InvalidOperationException("找不到套装需求展示方法");
-            var demandResults = (FlowLayoutPanel)typeof(TiezhuToolbox.MainForm).GetField("flowHeroes",
+            var demandResults = (TiezhuToolbox.E7RecommendationList)typeof(TiezhuToolbox.MainForm).GetField("flowHeroes",
                 System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.GetValue(form)!;
             showDemand.Invoke(form,
             [
-                new EquipmentInfo
+                RecommendationPresentation.Build(new EquipmentInfo
                 {
                     Level = 88,
                     Quality = "传说鞋子",
@@ -1321,24 +1349,16 @@ if (args.Contains("--ui-smoke"))
                         new SubStat { Name = "效果命中", Value = "8%" },
                         new SubStat { Name = "效果抗性", Value = "8%" },
                     },
-                },
+                }, (EvaluationOptions)typeof(TiezhuToolbox.MainForm).GetMethod("CaptureEvaluationOptions",
+                    System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.Invoke(form, null)!),
                 demandResults,
             ]);
             Application.DoEvents();
-            if (demandResults.Controls.Count == 0 || demandResults.Controls.Count > 5)
-                throw new InvalidOperationException($"装备页需求子类卡片数量错误：{demandResults.Controls.Count}");
-            var firstCard = demandResults.Controls[0];
-            var heroRows = firstCard.Controls.Cast<Control>()
-                .OfType<Panel>()
-                .Where(panel => panel.Controls.OfType<PictureBox>().Any())
-                .ToList();
-            if (heroRows.Count == 0)
-                throw new InvalidOperationException("装备页需求子类未直接展示英雄头像");
-            var heroDetails = heroRows.SelectMany(row => row.Controls.OfType<Label>())
-                .Select(label => label.Text)
-                .ToList();
-            if (!heroDetails.Any(text => text.Contains("样本", StringComparison.Ordinal)
-                && text.Contains("需求", StringComparison.Ordinal)))
+            if (demandResults.ProfileCount is 0 or > 5)
+                throw new InvalidOperationException($"装备页需求子类数量错误：{demandResults.ProfileCount}");
+            if (demandResults.HeroSlots.Count == 0
+                || !demandResults.Readout.Contains("样本", StringComparison.Ordinal)
+                || !demandResults.Readout.Contains("需求", StringComparison.Ordinal))
                 throw new InvalidOperationException("装备页需求子类未直接展示英雄样本和需求信息");
 
             var simulateConversion = typeof(TiezhuToolbox.MainForm).GetField("_chkSimulateConversionStone",
@@ -1367,9 +1387,11 @@ if (args.Contains("--ui-smoke"))
                 System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
                 .SetValue(form, comparisonInfo);
             var presentationTimer = System.Diagnostics.Stopwatch.StartNew();
+            SynchronizationContext.SetSynchronizationContext(new WindowsFormsSynchronizationContext());
             typeof(TiezhuToolbox.MainForm).GetMethod("RefreshEquipmentEvaluation",
                 System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
                 .Invoke(form, null);
+            OcrTest.EquipmentEvaluationRegression.WaitForIdle(form);
             Console.WriteLine($"装备评价与双列呈现耗时：{presentationTimer.ElapsedMilliseconds} ms");
             Application.DoEvents();
             var expectedOriginal = ConversionStoneSimulator.WithoutConversionForEvaluation(comparisonInfo);
@@ -1387,11 +1409,11 @@ if (args.Contains("--ui-smoke"))
             var routeColumns = (TableLayoutPanel)typeof(TiezhuToolbox.MainForm)
                 .GetField("_demandRouteColumns", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
                 .GetValue(form)!;
-            var conversionFlow = (FlowLayoutPanel)typeof(TiezhuToolbox.MainForm)
+            var conversionFlow = (TiezhuToolbox.E7RecommendationList)typeof(TiezhuToolbox.MainForm)
                 .GetField("_conversionFlowHeroes", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
                 .GetValue(form)!;
             if (!routeColumns.Visible || routeColumns.Controls.Count != 2
-                || conversionFlow.Controls.Count == 0)
+                || conversionFlow.ProfileCount == 0)
                 throw new InvalidOperationException("装备页未同时展示原方案和转换模拟两列需求");
             Console.WriteLine($"装备页转换比较回归通过：{scoreValue.Text}，两列子类与英雄信息已展开");
             CaptureTab("equipment");
@@ -1400,7 +1422,7 @@ if (args.Contains("--ui-smoke"))
                 System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.GetValue(form)!;
             var equipCard = (Panel)typeof(TiezhuToolbox.MainForm).GetField("equipCard",
                 System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.GetValue(form)!;
-            var sharedViewport = (Panel)routeColumns.Parent!;
+            var sharedViewport = (ScrollableControl)routeColumns.Parent!;
             foreach (var size in new[] { form.MinimumSize, originalFormSize })
             {
                 form.Size = size;
@@ -1410,25 +1432,21 @@ if (args.Contains("--ui-smoke"))
                     || subStatsBox.RectangleToScreen(subStatsBox.ClientRectangle).Bottom
                         > equipCard.RectangleToScreen(equipCard.ClientRectangle).Bottom)
                     throw new InvalidOperationException("紧凑装备布局未完整展示四条副属性");
-                if (demandResults.AutoScroll || conversionFlow.AutoScroll || !sharedViewport.AutoScroll
-                    || sharedViewport.HorizontalScroll.Visible)
+                if (sharedViewport is not { AutoScroll: true } || sharedViewport.HorizontalScroll.Visible)
                     throw new InvalidOperationException("双列推荐必须只使用共同的纵向滚动区域");
                 var originalTop = demandResults.PointToScreen(Point.Empty).Y;
                 var conversionTop = conversionFlow.PointToScreen(Point.Empty).Y;
                 sharedViewport.AutoScrollPosition = new Point(0, DpiPixel(100));
                 Application.DoEvents();
-                if (originalTop - demandResults.PointToScreen(Point.Empty).Y
-                    != conversionTop - conversionFlow.PointToScreen(Point.Empty).Y)
+                var originalOffset = originalTop - demandResults.PointToScreen(Point.Empty).Y;
+                if (originalOffset <= 0
+                    || originalOffset != conversionTop - conversionFlow.PointToScreen(Point.Empty).Y)
                     throw new InvalidOperationException("推荐双列未同步滚动");
                 sharedViewport.AutoScrollPosition = Point.Empty;
-                foreach (var flow in new[] { demandResults, conversionFlow })
-                foreach (Control card in flow.Controls)
-                foreach (var row in card.Controls.OfType<Panel>())
+                foreach (var column in new[] { demandResults, conversionFlow })
+                foreach (var slot in column.HeroSlots)
                 {
-                    var percentage = row.Controls.OfType<Label>().Last();
-                    if (!row.ClientRectangle.Contains(percentage.Bounds)
-                        || row.Controls.OfType<Label>().Where(label => label != percentage)
-                            .Any(label => label.Bounds.IntersectsWith(percentage.Bounds)))
+                    if (!slot.Row.Contains(slot.Score) || slot.Text.IntersectsWith(slot.Score))
                         throw new InvalidOperationException("批量更新后英雄百分比被裁剪或与文本重叠");
                 }
                 CaptureTab(size == form.MinimumSize ? "equipment-compact" : "equipment-resized");
@@ -1436,6 +1454,9 @@ if (args.Contains("--ui-smoke"))
             var timer = (System.Windows.Forms.Timer)(typeof(TiezhuToolbox.MainForm)
                 .GetField("continuousRecognitionTimer", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
                 .GetValue(form) ?? throw new InvalidOperationException("持续识别计时器未初始化"));
+            var recognitionInterval = typeof(TiezhuToolbox.MainForm).GetField("numRecognitionInterval",
+                System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.GetValue(form)!;
+            recognitionInterval.GetType().GetProperty("Value")!.SetValue(recognitionInterval, 60M);
             timer.Interval = 60000;
             var loadingField = typeof(TiezhuToolbox.MainForm).GetField("_isLoadingSettings",
                 System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
@@ -1471,6 +1492,11 @@ if (args.Contains("--ui-smoke"))
                 || !gearScanLog.ReadOnly || gearScanMinimumValue != "+6"
                 || gearScanHeroFilterValue != "全部英雄" || timer.Enabled)
                 throw new InvalidOperationException("装备扫描页初始状态不正确");
+            var keepCapture = (Control)typeof(TiezhuToolbox.MainForm).GetField("_chkGearScanKeepCapture",
+                System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.GetValue(form)!;
+            if (new[] { gearScanStart, gearScanStop, gearScanExport }
+                .Any(button => button.Bounds.IntersectsWith(keepCapture.Bounds)))
+                throw new InvalidOperationException("保留抓包选项遮挡扫描操作");
             if (gearScanLog.Right < gearScanLog.Parent!.ClientSize.Width - gearScanLog.Parent.Padding.Right - 2)
                 throw new InvalidOperationException("装备扫描日志未填满内容区");
             var gearScanAnalyze = (Control)typeof(TiezhuToolbox.MainForm).GetField("_btnGearScanAnalyze",
@@ -1525,40 +1551,6 @@ if (args.Contains("--ui-smoke"))
                 throw new InvalidOperationException($"自动强化「总处理量」数字颜色过暗，无法在暗色背景下辨识：{valLabel.ForeColor}");
 
             selectedIndex.SetValue(tabs, 4);
-            Application.DoEvents();
-            CaptureTab("star-forge");
-            var starForgeStart = (Control)typeof(TiezhuToolbox.MainForm).GetField("_btnStarForgeStart",
-                System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.GetValue(form)!;
-            var starForgeLog = (RichTextBox)typeof(TiezhuToolbox.MainForm).GetField("_starForgeLog",
-                System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.GetValue(form)!;
-            var starForgeMaximum = typeof(TiezhuToolbox.MainForm).GetField("_numStarForgeMaximumChanges",
-                System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.GetValue(form)!;
-            var starForgeMaximumValue = (decimal)starForgeMaximum.GetType().GetProperty("Value")!.GetValue(starForgeMaximum)!;
-            if (!starForgeStart.Enabled || !starForgeLog.ReadOnly || starForgeMaximumValue != 100M || timer.Enabled)
-                throw new InvalidOperationException("星之铁匠铺页初始状态不正确");
-            if (starForgeLog.Right < starForgeLog.Parent!.ClientSize.Width - starForgeLog.Parent.Padding.Right - 2)
-                throw new InvalidOperationException("星之铁匠铺日志未填满内容区");
-            var starForgeRowsField = typeof(TiezhuToolbox.MainForm).GetField("_starForgeRows",
-                System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.GetValue(form);
-            var starForgeRowsList = (System.Collections.IList)starForgeRowsField!;
-            if (starForgeRowsList.Count != 4)
-                throw new InvalidOperationException($"星之铁匠铺目标槽位数量错误：{starForgeRowsList.Count}");
-            foreach (var rowObj in starForgeRowsList)
-            {
-                var rowType = rowObj.GetType();
-                var chk = (Control)rowType.GetProperty("Enabled")!.GetValue(rowObj)!;
-                var statSelect = (Control)rowType.GetProperty("Stat")!.GetValue(rowObj)!;
-                var num = (Control)rowType.GetProperty("Minimum")!.GetValue(rowObj)!;
-                var slotPanel = chk.Parent;
-                if (slotPanel == null || !slotPanel.ClientRectangle.Contains(chk.Bounds)
-                    || !slotPanel.ClientRectangle.Contains(statSelect.Bounds)
-                    || !slotPanel.ClientRectangle.Contains(num.Bounds))
-                {
-                    throw new InvalidOperationException($"星之铁匠铺目标卡槽子控件被裁剪或越界：{chk.Bounds}, {statSelect.Bounds}, {num.Bounds}");
-                }
-            }
-
-            selectedIndex.SetValue(tabs, 5);
             Application.DoEvents();
             CaptureTab("demand-analysis");
             var demandBrowser = typeof(TiezhuToolbox.MainForm).GetField("_demandBrowserControl",
@@ -1639,9 +1631,30 @@ if (args.Contains("--ui-smoke"))
                 || !disabledProfiles.Contains(disabledKey))
                 throw new InvalidOperationException("需求子类开关没有更新匹配过滤配置");
             OcrTest.DemandBrowserUiRegression.Verify(demandBrowser, CaptureTab);
+            var themeToggle = form.Controls.Find("btnThemeToggle", true).OfType<AntdUI.Button>().Single();
+            var dayColor = form.BackColor;
+            autoLog.SelectionColor = TiezhuToolbox.E7Theme.Green;
+            autoLog.AppendText("主题回归");
+            autoLog.Select(0, 2);
+            themeToggle.PerformClick();
+            Application.DoEvents();
+            if (!TiezhuToolbox.E7Theme.IsNight || form.BackColor == dayColor || themeToggle.Text != "日间模式"
+                || autoLog.Text != "主题回归" || autoLog.SelectionLength != 2
+                || autoLog.SelectionColor != TiezhuToolbox.E7Theme.Green || selectedIndex.GetValue(tabs) is not 4)
+                throw new InvalidOperationException($"夜间切换回归失败：模式={TiezhuToolbox.E7Theme.IsNight}，"
+                    + $"窗口={form.BackColor}，按钮={themeToggle.Text}，页签={selectedIndex.GetValue(tabs)}，"
+                    + $"日志='{autoLog.Text}'，选区长度={autoLog.SelectionLength}，颜色={autoLog.SelectionColor}");
+            var demandSearch = ((Control)demandBrowser).Controls.Find("demandSetSearch", true)
+                .OfType<AntdUI.Input>().Single();
+            if (demandSearch.BackColor != TiezhuToolbox.E7Theme.Raised)
+                throw new InvalidOperationException("已打开的需求套装搜索框未随主题更新");
+            themeToggle.PerformClick();
+            autoLog.Clear();
+            if (TiezhuToolbox.E7Theme.IsNight || form.BackColor != dayColor)
+                throw new InvalidOperationException("返回日间模式后颜色未恢复");
             if (timer.Enabled)
                 throw new InvalidOperationException("离开装备页后持续识别仍在运行");
-            selectedIndex.SetValue(tabs, 6);
+            selectedIndex.SetValue(tabs, 5);
             Application.DoEvents();
             var settingInputs = new[] { "numLeftThreshold", "numRightThreshold", "numLevel88Threshold", "comboRecognitionHotKey", "numRecognitionInterval" }
                 .Select(name => (Control)typeof(TiezhuToolbox.MainForm).GetField(name,
@@ -1702,6 +1715,15 @@ if (args.Contains("--ui-smoke"))
             CaptureTab("software-settings");
             var settingsHost = settingsRulesLabel.Parent?.Parent?.Parent as ScrollableControl
                 ?? throw new InvalidOperationException("找不到软件设置滚动容器");
+            var settingsGrid = (FlowLayoutPanel)settingsRulesLabel.Parent!.Parent!;
+            if (settingsGrid.Controls.Count != 5)
+                throw new InvalidOperationException($"软件设置卡片数量错误：{settingsGrid.Controls.Count}");
+            foreach (Control card in settingsGrid.Controls)
+            {
+                if (card.Right > settingsHost.ClientSize.Width)
+                    throw new InvalidOperationException(
+                        $"软件设置卡片 {card.Name} 超出可视边界：右边缘={card.Right}，容器宽度={settingsHost.ClientSize.Width}");
+            }
             settingsHost.AutoScrollPosition = new Point(0, settingsHost.VerticalScroll.Maximum);
             Application.DoEvents();
             CaptureTab("software-settings-rules");
@@ -1736,7 +1758,7 @@ if (args.Contains("--ui-smoke"))
         throw new TimeoutException("界面冒烟测试超时");
     if (uiError != null)
         throw new InvalidOperationException("界面冒烟测试失败", uiError);
-    Console.WriteLine("界面冒烟测试通过：7 个页签，23 个套装需求");
+    Console.WriteLine("界面冒烟测试通过：6 个页签，23 个套装需求");
     return;
 }
 
@@ -1752,8 +1774,8 @@ if (args.Contains("--demand-data"))
     var profiles = database.Sets.SelectMany(set => set.Profiles).ToList();
     var builds = profiles.SelectMany(profile => profile.Heroes).ToList();
     var uniqueHeroes = builds.Select(hero => hero.Code).Distinct(StringComparer.Ordinal).Count();
-    if (database.Sets.Count != 23 || database.Sets.Count(set => set.Profiles.Count > 0) != 21
-        || profiles.Count != 171 || builds.Count != 650 || uniqueHeroes != 102)
+    if (database.Sets.Count != 23 || database.Sets.Count(set => set.Profiles.Count > 0) != 23
+        || profiles.Count != 546 || builds.Count != 2847 || uniqueHeroes != 325)
     {
         throw new InvalidOperationException(
             $"需求数据规模错误：套装 {database.Sets.Count}/有数据 {database.Sets.Count(set => set.Profiles.Count > 0)}/子类 {profiles.Count}/配装 {builds.Count}/英雄 {uniqueHeroes}");
@@ -2081,13 +2103,40 @@ if (args.Contains("--synthetic"))
     if (noSimAdvice.Advice != EnhanceAdvice.GiveUp
         || !noSimAdvice.Text.Contains("速度套缺少速度", StringComparison.Ordinal))
         throw new InvalidOperationException($"无速度的速度套武器应被硬规则放弃：{noSimAdvice.Text}");
-    var speedSetAdvice = EnhancementAdvisor.Analyze(
+    // 2026-10-13 从高到低分段补缺后，侧写改为把白字生命转成速度 4。不转换仍因缺少速度放弃，转换后达到保留线。
+    var liveSpeedAdvice = EnhancementAdvisor.Analyze(
         speedSetWeapon, 24, 24, 28, 70,
         simulateConversionStone: true, conversionPreferProfileScore: true);
+    if (liveSpeedAdvice.Advice != EnhanceAdvice.Keep
+        || liveSpeedAdvice.Text != "需转换达标后保留"
+        || !liveSpeedAdvice.Detail.Contains("生命值（固定值） → 速度 4", StringComparison.Ordinal)
+        || !liveSpeedAdvice.Detail.Contains("模拟目标分数 74", StringComparison.Ordinal))
+        throw new InvalidOperationException(
+            $"分段补缺后的速度套侧写应把白字生命转成速度并保留：{liveSpeedAdvice.Text}（{liveSpeedAdvice.Detail}）");
+    // 这条回归要证明的是“模拟补出速度之后才检查速度套规则”。只停用补缺新增的子类，保留原先会补速的子类。
+    // 2026-10-13 从高到低分段补缺又在速度套装上新增 13 个子类，同样停用。
+    var speedSet = DemandDatabase.Instance.FindSet("速度套装")
+        ?? throw new InvalidOperationException("速度套装需求缺失");
+    var filledSpeedProfiles = new HashSet<string>(StringComparer.Ordinal)
+    {
+        "atk-hp-spd-chc-chd-efr", "def-spd-chc", "hp-spd-chc", "spd-eff", "spd",
+        "atk-hp-def-spd", "hp-def-spd-chc", "def-spd-eff", "def-spd-efr",
+        "spd-chc-chd-eff", "spd-efr", "def-spd", "hp-def-spd-chc-eff",
+        "atk-spd-chc", "atk-hp-def-spd-chd", "atk-hp-spd-eff", "atk-hp-spd-chc-chd",
+        "atk-hp-def-spd-chc-chd", "atk-spd-chc-chd-efr", "atk-def-spd-chc-chd", "spd-chd",
+        "def-spd-chc-chd-efr", "spd-chc", "atk-def-spd-eff", "atk-def-spd", "atk-hp-def-spd-efr",
+    };
+    var speedRuleProfiles = filledSpeedProfiles
+        .Select(id => SetProfileMatcher.CreateProfileKey(speedSet.Code, id))
+        .ToHashSet(StringComparer.Ordinal);
+    var speedSetAdvice = EnhancementAdvisor.Analyze(
+        speedSetWeapon, 24, 24, 28, 70,
+        simulateConversionStone: true, conversionPreferProfileScore: true,
+        disabledDemandProfiles: speedRuleProfiles);
     if (speedSetAdvice.Advice != EnhanceAdvice.Keep)
         throw new InvalidOperationException($"转换模拟补出速度后仍被速度套硬规则放弃：{speedSetAdvice.Text}（{speedSetAdvice.Detail}）");
     var speedSetSimulation = ConversionStoneSimulator.Evaluate(
-        speedSetWeapon, enabled: true, preferProfileScore: true);
+        speedSetWeapon, enabled: true, preferProfileScore: true, disabledProfileKeys: speedRuleProfiles);
     if (!speedSetSimulation.Applied || Math.Abs(speedSetSimulation.Score - 74) > 0.001
         || !speedSetSimulation.EffectiveInfo.SubStats.Any(sub => sub.Name == "速度" && sub.Value == "4")
         || speedSetWeapon.SubStats.Any(sub => sub.Name == "速度" || sub.IsConverted))
@@ -2479,10 +2528,25 @@ if (args.Contains("--synthetic"))
             : new SubStat { Name = "暴击伤害", Value = "20%" });
         return info;
     }
-    AssertAdvice(
-        "双爆需求攻击项链特殊规则",
-        AttackSetNecklace("攻击力"),
-        EnhanceAdvice.GiveUp);
+    // 分段补缺后，攻击套装出现类别表覆盖不了的子类。攻击主属性不再被输出类别一票否决，改沿用需求匹配。
+    var attackNecklace = AttackSetNecklace("攻击力");
+    var attackNecklaceAdvice = EnhancementAdvisor.Analyze(attackNecklace, 24, 24, 28);
+    if (attackNecklaceAdvice.Advice != EnhanceAdvice.Continue
+        || !attackNecklaceAdvice.Detail.Contains("0809类别表未覆盖该属性组合，沿用需求匹配评估", StringComparison.Ordinal))
+        throw new InvalidOperationException(
+            $"攻击主属性项链应改由未覆盖子类继续强化：{attackNecklaceAdvice.Text}（{attackNecklaceAdvice.Detail}）");
+    Console.WriteLine($"  双爆需求攻击项链沿用未覆盖子类 → {attackNecklaceAdvice.Text}（{attackNecklaceAdvice.Detail}）");
+    var attackSet = DemandDatabase.Instance.FindSet("攻击套装")
+        ?? throw new InvalidOperationException("攻击套装需求缺失");
+    var onlyAttackOutput = SetProfileMatcher.GetProfiles(attackSet)
+        .Where(profile => profile.Id != "atk-spd-chc-chd")
+        .Select(profile => SetProfileMatcher.CreateProfileKey(attackSet.Code, profile.Id))
+        .ToHashSet(StringComparer.Ordinal);
+    var outputNecklace = EnhancementAdvisor.Analyze(
+        attackNecklace, 24, 24, 28, disabledDemandProfiles: onlyAttackOutput);
+    if (outputNecklace.Advice != EnhanceAdvice.GiveUp)
+        throw new InvalidOperationException(
+            $"只留输出子类时，攻击主属性项链仍应放弃：{outputNecklace.Text}（{outputNecklace.Detail}）");
     AssertAdvice(
         "关闭暴击项链特殊规则",
         AttackSetNecklace("攻击力"),
@@ -2585,46 +2649,7 @@ if (args.Contains("--synthetic"))
     if (inferred != 6)
         throw new InvalidOperationException($"强化等级推导失败：期望6，实际{inferred}");
 
-    var forgeLines = new[]
-    {
-        ("速度5", "速度", 5D, false),
-        ("暴击率5%", "暴击率", 5D, true),
-        ("暴击伤害7％", "暴击伤害", 7D, true),
-        ("生命值200", "生命值", 200D, false),
-        ("防御力30", "防御力", 30D, false),
-        ("攻击力40", "攻击力", 40D, false),
-        ("效果抗性8%", "效果抗性", 8D, true),
-        ("生命值8%", "生命值%", 8D, true),
-    };
-    foreach (var (text, name, value, percent) in forgeLines)
-    {
-        if (!StarForgeRules.TryParseStatLine(text, out var stat)
-            || stat.StatName != name || stat.Value != value || stat.IsPercent != percent)
-            throw new InvalidOperationException($"星之铁匠铺属性解析失败：{text}");
-    }
-    var forgeStats = new[]
-    {
-        new StarForgeStat("速度", 5, false),
-        new StarForgeStat("暴击率", 5, true),
-        new StarForgeStat("生命值%", 8, true),
-        new StarForgeStat("防御力", 30, false),
-    };
-    if (!StarForgeRules.Match(forgeStats,
-        [new StarForgeTarget("速度", 5), new StarForgeTarget("生命值%", 8)]).IsMatch)
-        throw new InvalidOperationException("星之铁匠铺没有在全部目标达标时停止");
-    if (StarForgeRules.Match(forgeStats,
-        [new StarForgeTarget("速度", 6), new StarForgeTarget("生命值%", 8)]).IsMatch)
-        throw new InvalidOperationException("星之铁匠铺在目标未全部达标时错误停止");
-    if (StarForgeRules.GetDefaultMinimum("速度") != 5
-        || StarForgeRules.GetDefaultMinimum("暴击率") != 5
-        || StarForgeRules.GetDefaultMinimum("暴击伤害") != 7
-        || StarForgeRules.GetDefaultMinimum("效果命中") != 8
-        || StarForgeRules.GetDefaultMinimum("生命值") != 200
-        || StarForgeRules.GetDefaultMinimum("防御力") != 30
-        || StarForgeRules.GetDefaultMinimum("攻击力") != 40)
-        throw new InvalidOperationException("星之铁匠铺默认属性阈值错误");
-
-    Console.WriteLine("套装子类匹配、主属性量化、强化建议与星之铁匠铺规则合成测试通过");
+    Console.WriteLine("套装子类匹配、主属性量化与强化建议合成测试通过");
     return;
 }
 
@@ -2650,6 +2675,16 @@ foreach (var imagePath in input.Images)
     {
         Console.Error.WriteLine(ex.Message);
         Environment.ExitCode = 1;
+    }
+    if (name.Equals("speed-value-detached.png", StringComparison.OrdinalIgnoreCase))
+    {
+        var detached = EquipmentValidator.Validate(info);
+        var speed = info.SubStats.FirstOrDefault(sub => sub.Name == "速度" && sub.Value == "4");
+        if (speed == null || info.SubStats.Count != 4 || !detached.AllowsAutomaticAction)
+        {
+            Console.Error.WriteLine("右侧单独的速度数值未纳入词条：" + detached.Summary);
+            Environment.ExitCode = 1;
+        }
     }
     Console.WriteLine("识别结果:");
     Console.WriteLine($"  装备等级: {info.Level}");

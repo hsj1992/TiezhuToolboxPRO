@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Buffers.Binary;
 
 namespace TiezhuToolbox.Modules.GearScan;
@@ -59,36 +60,43 @@ public static class PcapngPayloadExtractor
     }
 
     public static IReadOnlyList<CapturedTcpSegment> ReadTcpSegments(string path, CancellationToken cancellationToken = default)
+        => ReadTcpSegments(path, sourcePorts: null, cancellationToken);
+
+    internal static IReadOnlyList<CapturedTcpSegment> ReadTcpSegments(
+        string path, IReadOnlySet<ushort>? sourcePorts, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
         using var stream = File.OpenRead(path);
-        using var reader = new BinaryReader(stream);
         var interfaces = new List<ushort>();
         var segments = new List<CapturedTcpSegment>();
-        var seenSegments = new HashSet<string>(StringComparer.Ordinal);
+        var seenSegments = new HashSet<CapturedTcpSegment>(SegmentIdentityComparer.Instance);
         var littleEndian = true;
         var packetIndex = 0;
+        Span<byte> header = stackalloc byte[8];
+        Span<byte> trailer = stackalloc byte[4];
 
         while (stream.Position + 12 <= stream.Length)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            var header = reader.ReadBytes(8);
-            if (header.Length != 8)
+            if (stream.ReadAtLeast(header, header.Length, false) != header.Length)
                 break;
 
             var rawType = BinaryPrimitives.ReadUInt32LittleEndian(header);
             if (rawType == SectionHeaderBlock)
             {
-                var rawLength = BinaryPrimitives.ReadUInt32LittleEndian(header.AsSpan(4));
+                var rawLength = BinaryPrimitives.ReadUInt32LittleEndian(header[4..]);
                 if (rawLength < 28 || rawLength > stream.Length - stream.Position + 8)
                     throw new InvalidDataException("PCAPNG 节头长度无效");
 
-                var body = reader.ReadBytes(checked((int)rawLength - 12));
-                var trailer = reader.ReadBytes(4);
-                if (body.Length < 4 || trailer.Length != 4)
+                var bodySize = checked((int)rawLength - 12);
+                var magicBytes = header[..4];
+                if (stream.ReadAtLeast(magicBytes, magicBytes.Length, false) != magicBytes.Length)
+                    throw new InvalidDataException("PCAPNG 节头不完整");
+                stream.Seek(bodySize - magicBytes.Length, SeekOrigin.Current);
+                if (stream.ReadAtLeast(trailer, trailer.Length, false) != trailer.Length)
                     throw new InvalidDataException("PCAPNG 节头不完整");
 
-                var magic = BinaryPrimitives.ReadUInt32LittleEndian(body);
+                var magic = BinaryPrimitives.ReadUInt32LittleEndian(magicBytes);
                 littleEndian = magic switch
                 {
                     LittleEndianMagic => true,
@@ -100,37 +108,48 @@ public static class PcapngPayloadExtractor
             }
 
             var type = ReadUInt32(header, littleEndian);
-            var blockLength = ReadUInt32(header.AsSpan(4), littleEndian);
+            var blockLength = ReadUInt32(header[4..], littleEndian);
             if (blockLength < 12 || blockLength > stream.Length - stream.Position + 8 || blockLength > int.MaxValue)
                 throw new InvalidDataException($"PCAPNG 数据块长度无效：{blockLength}");
 
-            var blockBody = reader.ReadBytes(checked((int)blockLength - 12));
-            var blockTrailer = reader.ReadBytes(4);
-            if (blockBody.Length != blockLength - 12 || blockTrailer.Length != 4
-                || ReadUInt32(blockTrailer, littleEndian) != blockLength)
-                throw new InvalidDataException("PCAPNG 数据块不完整或首尾长度不一致");
-
-            switch (type)
+            var bodyLength = checked((int)blockLength - 12);
+            var bodyBuffer = ArrayPool<byte>.Shared.Rent(bodyLength);
+            try
             {
-                case InterfaceDescriptionBlock when blockBody.Length >= 8:
-                    interfaces.Add(ReadUInt16(blockBody, littleEndian));
-                    break;
-                case EnhancedPacketBlock when blockBody.Length >= 20:
+                var blockBody = bodyBuffer.AsSpan(0, bodyLength);
+                if (stream.ReadAtLeast(blockBody, bodyLength, false) != bodyLength
+                    || stream.ReadAtLeast(trailer, trailer.Length, false) != trailer.Length
+                    || ReadUInt32(trailer, littleEndian) != blockLength)
+                    throw new InvalidDataException("PCAPNG 数据块不完整或首尾长度不一致");
+
+                switch (type)
                 {
-                    var interfaceId = ReadUInt32(blockBody, littleEndian);
-                    var capturedLength = ReadUInt32(blockBody.AsSpan(12), littleEndian);
-                    if (interfaceId >= interfaces.Count || capturedLength > blockBody.Length - 20)
+                    case InterfaceDescriptionBlock when blockBody.Length >= 8:
+                        interfaces.Add(ReadUInt16(blockBody, littleEndian));
                         break;
-                    AddPacket(blockBody.AsSpan(20, checked((int)capturedLength)), interfaces[(int)interfaceId], packetIndex++, segments, seenSegments);
-                    break;
+                    case EnhancedPacketBlock when blockBody.Length >= 20:
+                    {
+                        var interfaceId = ReadUInt32(blockBody, littleEndian);
+                        var capturedLength = ReadUInt32(blockBody[12..], littleEndian);
+                        if (interfaceId >= interfaces.Count || capturedLength > blockBody.Length - 20)
+                            break;
+                        AddPacket(blockBody.Slice(20, checked((int)capturedLength)), interfaces[(int)interfaceId],
+                            packetIndex++, sourcePorts, segments, seenSegments);
+                        break;
+                    }
+                    case SimplePacketBlock when blockBody.Length >= 4 && interfaces.Count > 0:
+                    {
+                        var originalLength = ReadUInt32(blockBody, littleEndian);
+                        var capturedLength = Math.Min(checked((int)originalLength), blockBody.Length - 4);
+                        AddPacket(blockBody.Slice(4, capturedLength), interfaces[0], packetIndex++,
+                            sourcePorts, segments, seenSegments);
+                        break;
+                    }
                 }
-                case SimplePacketBlock when blockBody.Length >= 4 && interfaces.Count > 0:
-                {
-                    var originalLength = ReadUInt32(blockBody, littleEndian);
-                    var capturedLength = Math.Min(checked((int)originalLength), blockBody.Length - 4);
-                    AddPacket(blockBody.AsSpan(4, capturedLength), interfaces[0], packetIndex++, segments, seenSegments);
-                    break;
-                }
+            }
+            finally
+            {
+                ArrayPool<byte>.Shared.Return(bodyBuffer);
             }
         }
 
@@ -141,8 +160,9 @@ public static class PcapngPayloadExtractor
         ReadOnlySpan<byte> frame,
         ushort linkType,
         int packetIndex,
+        IReadOnlySet<ushort>? sourcePorts,
         List<CapturedTcpSegment> segments,
-        HashSet<string> seenSegments)
+        HashSet<CapturedTcpSegment> seenSegments)
     {
         if (!TryLocateIpPacket(frame, linkType, out var ipPacket) || ipPacket.Length < 20 || (ipPacket[0] >> 4) != 4)
             return;
@@ -166,17 +186,15 @@ public static class PcapngPayloadExtractor
         var tcpHeaderLength = (tcp[12] >> 4) * 4;
         if (tcpHeaderLength < 20 || tcp.Length < tcpHeaderLength)
             return;
+        if (sourcePorts != null && (!sourcePorts.Contains(sourcePort) || tcpHeaderLength == tcp.Length))
+            return;
 
         var payload = tcp[tcpHeaderLength..].ToArray();
         var sourceAddress = BinaryPrimitives.ReadUInt32BigEndian(ipPacket.Slice(12, 4));
         var destinationAddress = BinaryPrimitives.ReadUInt32BigEndian(ipPacket.Slice(16, 4));
         var sequence = BinaryPrimitives.ReadUInt32BigEndian(tcp.Slice(4, 4));
         var acknowledgement = BinaryPrimitives.ReadUInt32BigEndian(tcp.Slice(8, 4));
-        var segmentKey = $"{sourceAddress:X8}:{sourcePort}>{destinationAddress:X8}:{destinationPort}/{sequence:X8}/{Convert.ToHexString(payload)}";
-        if (!seenSegments.Add(segmentKey))
-            return;
-
-        segments.Add(new CapturedTcpSegment(
+        var segment = new CapturedTcpSegment(
             packetIndex,
             sourceAddress,
             sourcePort,
@@ -185,7 +203,32 @@ public static class PcapngPayloadExtractor
             sequence,
             acknowledgement,
             tcp[13],
-            payload));
+            payload);
+        if (seenSegments.Add(segment))
+            segments.Add(segment);
+    }
+
+    // 重传沿用原来的地址、端口、序号与字节内容判定，哈希碰撞仍逐字节核对。
+    private sealed class SegmentIdentityComparer : IEqualityComparer<CapturedTcpSegment>
+    {
+        public static readonly SegmentIdentityComparer Instance = new();
+
+        public bool Equals(CapturedTcpSegment x, CapturedTcpSegment y)
+            => x.SourceAddress == y.SourceAddress && x.SourcePort == y.SourcePort
+                && x.DestinationAddress == y.DestinationAddress && x.DestinationPort == y.DestinationPort
+                && x.Sequence == y.Sequence && x.Payload.AsSpan().SequenceEqual(y.Payload);
+
+        public int GetHashCode(CapturedTcpSegment segment)
+        {
+            var hash = new HashCode();
+            hash.Add(segment.SourceAddress);
+            hash.Add(segment.SourcePort);
+            hash.Add(segment.DestinationAddress);
+            hash.Add(segment.DestinationPort);
+            hash.Add(segment.Sequence);
+            hash.AddBytes(segment.Payload);
+            return hash.ToHashCode();
+        }
     }
 
     private static bool TryLocateIpPacket(ReadOnlySpan<byte> frame, ushort linkType, out ReadOnlySpan<byte> ipPacket)

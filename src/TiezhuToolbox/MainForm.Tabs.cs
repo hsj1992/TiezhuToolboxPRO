@@ -14,7 +14,6 @@ public partial class MainForm
     private DemandBrowserControl _demandBrowserControl = null!;
     private Control _gearScanContent = null!;
     private Control _autoEnhanceContent = null!;
-    private Control _starForgeContent = null!;
     private Control _settingsContent = null!;
     private bool _isLoadingSettings;
     private Label _settingsRulesLabel = null!;
@@ -46,20 +45,19 @@ public partial class MainForm
             equipTable.RowStyles.RemoveAt(equipTable.RowStyles.Count - 1);
         equipTable.RowCount = 8;
 
-        _mainTabs = new E7NavigationTabs
+        _mainTabs = new AntdUI.Tabs
         {
             Dock = DockStyle.Fill,
             Type = AntdUI.TabType.Line,
             Gap = 16,
             Padding = new Padding(0),
         };
-        _equipmentTab = new AntdUI.TabPage { Text = "装备强化", BackColor = Color.White };
-        _gearScanTab = new AntdUI.TabPage { Text = "装备扫描", BackColor = Color.FromArgb(245, 246, 248) };
-        _gearAnalysisTab = new AntdUI.TabPage { Text = "装备分析", BackColor = Color.FromArgb(245, 246, 248) };
-        _autoEnhanceTab = new AntdUI.TabPage { Text = "自动强化", BackColor = Color.FromArgb(245, 246, 248) };
-        _starForgeTab = new AntdUI.TabPage { Text = "星之铁匠铺", BackColor = Color.FromArgb(245, 246, 248) };
-        _demandTab = new AntdUI.TabPage { Text = "需求分析", BackColor = Color.White };
-        _settingsTab = new AntdUI.TabPage { Text = "软件设置", BackColor = Color.FromArgb(245, 246, 248) };
+        _equipmentTab = new AntdUI.TabPage { Text = "装备强化", BackColor = E7Theme.Background };
+        _gearScanTab = new AntdUI.TabPage { Text = "装备扫描", BackColor = E7Theme.Background };
+        _gearAnalysisTab = new AntdUI.TabPage { Text = "装备分析", BackColor = E7Theme.Background };
+        _autoEnhanceTab = new AntdUI.TabPage { Text = "自动强化", BackColor = E7Theme.Background };
+        _demandTab = new AntdUI.TabPage { Text = "需求分析", BackColor = E7Theme.Background };
+        _settingsTab = new AntdUI.TabPage { Text = "软件设置", BackColor = E7Theme.Background };
 
         _equipmentTab.Controls.Add(mainTable);
         _equipmentTab.Controls.Add(pnlScreenshot);
@@ -99,10 +97,6 @@ public partial class MainForm
         _autoEnhanceTab.Controls.Add(_autoEnhanceContent);
         ScaleRuntimePage(_autoEnhanceContent);
 
-        _starForgeContent = CreateStarForgeContent();
-        _starForgeTab.Controls.Add(_starForgeContent);
-        ScaleRuntimePage(_starForgeContent);
-
         _settingsContent = CreateSettingsContent();
         _settingsTab.Controls.Add(_settingsContent);
         ScaleRuntimePage(_settingsContent);
@@ -111,7 +105,6 @@ public partial class MainForm
         _mainTabs.Pages.Add(_gearScanTab);
         _mainTabs.Pages.Add(_gearAnalysisTab);
         _mainTabs.Pages.Add(_autoEnhanceTab);
-        _mainTabs.Pages.Add(_starForgeTab);
         _mainTabs.Pages.Add(_demandTab);
         _mainTabs.Pages.Add(_settingsTab);
         _mainTabs.SelectedIndex = 0;
@@ -135,7 +128,7 @@ public partial class MainForm
         Name = name,
         Text = text,
         AutoEllipsis = true,
-        ForeColor = Color.FromArgb(95, 99, 104),
+        ForeColor = E7Theme.Muted,
         Font = new Font("Microsoft YaHei UI", 9F),
         TextAlign = ContentAlignment.MiddleLeft,
     };
@@ -159,12 +152,14 @@ public partial class MainForm
         var margin = ScalePixel(12);
         var gap = ScalePixel(8);
         var right = topPanel.ClientSize.Width - margin;
-        PlaceFromRight(btnCaptureRecognize, ScalePixel(112), ref right, gap);
-        PlaceFromRight(btnToggleShot, ScalePixel(92), ref right, gap);
-        PlaceFromRight(btnOpenFolder, ScalePixel(76), ref right, gap);
+        if (_themeToggle != null)
+            PlaceFromRight(_themeToggle, ScalePixel(102), ref right, gap);
+        PlaceFromRight(btnCaptureRecognize, ScalePixel(106), ref right, gap);
+        PlaceFromRight(btnToggleShot, ScalePixel(86), ref right, gap);
+        PlaceFromRight(btnOpenFolder, ScalePixel(62), ref right, gap);
         right -= ScalePixel(12);
-        PlaceFromRight(btnConnect, ScalePixel(86), ref right, gap);
-        PlaceFromRight(txtAddress, ScalePixel(236), ref right, gap);
+        PlaceFromRight(btnConnect, ScalePixel(74), ref right, gap);
+        PlaceFromRight(txtAddress, ScalePixel(205), ref right, gap);
         right -= ScalePixel(12);
         PlaceFromRight(btnRefresh, ScalePixel(34), ref right, gap);
         comboDevices.Location = new Point(margin, ScalePixel(32));
@@ -183,10 +178,10 @@ public partial class MainForm
 
     private Control CreateSettingsContent()
     {
-        var host = new Panel
+        var host = new AntdUI.Panel
         {
             Name = "settingsDashboardHost", Dock = DockStyle.Fill, AutoScroll = true,
-            BackColor = E7Theme.Background, Padding = new Padding(20),
+            Radius = 0, Back = E7Theme.Background, BackColor = E7Theme.Background,
         };
         var grid = new FlowLayoutPanel
         {
@@ -196,7 +191,7 @@ public partial class MainForm
         };
 
         var strategyCard = CreateSettingsCard("settingsStrategyCard", "强化阶梯与阈值",
-            "一键切换练度。中坚冲分保持现行标准，之后仍可手调数字。", 248);
+            "选择练度预设，或分别调整左右件及 88 级装备的门槛。", 224);
         _comboProgressionPreset = new AntdUI.Select
         {
             Name = "comboProgressionPreset",
@@ -204,7 +199,7 @@ public partial class MainForm
             Location = new Point(18, 74),
             Size = new Size(220, 34),
             Radius = 6,
-            ColorScheme = AntdUI.TAMode.Dark,
+            ColorScheme = AntdUI.TAMode.Auto,
             BackColor = E7Theme.Raised,
             ForeColor = E7Theme.Text,
         };
@@ -240,7 +235,7 @@ public partial class MainForm
             BackColor = Color.Transparent, Margin = Padding.Empty,
         };
         automationPanel.Controls.Add(CreateSettingsInlineLabel("处理方式", 68));
-        _comboAutoDisposalMethod = new AntdUI.Select { List = true, ReadOnly = false, Size = new Size(82, 34), Radius = 6, Margin = new Padding(0, 0, 14, 0), ColorScheme = AntdUI.TAMode.Dark, BackColor = E7Theme.Raised, ForeColor = E7Theme.Text };
+        _comboAutoDisposalMethod = new AntdUI.Select { List = true, ReadOnly = false, Size = new Size(82, 34), Radius = 6, Margin = new Padding(0, 0, 14, 0), ColorScheme = AntdUI.TAMode.Auto, BackColor = E7Theme.Raised, ForeColor = E7Theme.Text };
         _comboAutoDisposalMethod.Items.AddRange(new object[] { "出售", "分解" });
         _comboAutoDisposalMethod.SelectedIndexChanged += (_, _) => SaveSettingsFromControls();
         automationPanel.Controls.Add(_comboAutoDisposalMethod);
@@ -252,7 +247,7 @@ public partial class MainForm
         automationPanel.Controls.Add(CreateSettingsInlineLabel("件  匹配度", 76));
         _numHeroMatchThreshold = new AntdUI.InputNumber { Size = new Size(70, 34), Minimum = 0, Maximum = 100, Value = 70, Radius = 6, Margin = Padding.Empty };
         StyleDarkInput(_numHeroMatchThreshold);
-        _numHeroMatchThreshold.ValueChanged += (_, _) => { SaveSettingsFromControls(); UpdateAdvice(); };
+        _numHeroMatchThreshold.ValueChanged += (_, _) => { SaveSettingsFromControls(); RefreshEquipmentEvaluation(); };
         automationPanel.Controls.Add(_numHeroMatchThreshold);
         automationPanel.Controls.Add(CreateSettingsInlineLabel("%", 22));
         automationCard.Controls.Add(automationPanel);
@@ -310,7 +305,7 @@ public partial class MainForm
         {
             ConfigureSettingsRowLabel(label); label.ForeColor = E7Theme.Muted; label.BackColor = Color.Transparent;
         }
-        comboRecognitionHotKey.ColorScheme = AntdUI.TAMode.Dark; comboRecognitionHotKey.BackColor = E7Theme.Raised; comboRecognitionHotKey.ForeColor = E7Theme.Text;
+        comboRecognitionHotKey.ColorScheme = AntdUI.TAMode.Auto; comboRecognitionHotKey.BackColor = E7Theme.Raised; comboRecognitionHotKey.ForeColor = E7Theme.Text;
         chkContinuousRecognition.ForeColor = E7Theme.Text;
         StyleDarkInput(numRecognitionInterval);
         recognitionCard.Controls.Add(recognitionSettingsPanel);
@@ -319,11 +314,11 @@ public partial class MainForm
         var aboutCard = CreateSettingsCard("settingsAboutCard", "关于与版本更新",
             "查看版本、项目主页，或恢复全部默认设置。", 204);
         var versionLabel = new Label { Text = $"当前版本 {GitHubUpdateService.CurrentVersionText}", ForeColor = E7Theme.Text, BackColor = Color.Transparent, Location = new Point(18, 74), Size = new Size(150, 34), TextAlign = ContentAlignment.MiddleLeft };
-        _githubLink = new LinkLabel { Name = "githubRepositoryLink", Text = "GitHub 项目主页", LinkColor = E7Theme.Amber, ActiveLinkColor = E7Theme.Gold, BackColor = Color.Transparent, Location = new Point(174, 74), Size = new Size(130, 34), TextAlign = ContentAlignment.MiddleLeft, TabStop = true };
+        _githubLink = new LinkLabel { Name = "githubRepositoryLink", Text = "GitHub 项目主页", LinkColor = E7Theme.Amber, ActiveLinkColor = E7Theme.AccentText, BackColor = Color.Transparent, Location = new Point(174, 74), Size = new Size(130, 34), TextAlign = ContentAlignment.MiddleLeft, TabStop = true };
         _githubLink.LinkClicked += (_, _) => OpenExternalUrl(GitHubUpdateService.RepositoryUrl);
         _btnCheckUpdate = new AntdUI.Button { Name = "btnCheckUpdate", Text = "检查更新", Location = new Point(314, 74), Size = new Size(100, 34), Radius = 6, Type = AntdUI.TTypeMini.Primary };
         _btnCheckUpdate.Click += async (_, _) => await CheckForUpdatesAsync();
-        var reset = new AntdUI.Button { Name = "btnResetSettings", Text = "恢复默认", Location = new Point(422, 74), Size = new Size(100, 34), Radius = 6, DefaultBack = E7Theme.Raised, ForeColor = E7Theme.Text, DefaultBorderColor = Color.FromArgb(70, E7Theme.Gold), BorderWidth = 1 };
+        var reset = new AntdUI.Button { Name = "btnResetSettings", Text = "恢复默认", Location = new Point(422, 74), Size = new Size(100, 34), Radius = 6, DefaultBack = E7Theme.Raised, ForeColor = E7Theme.Text, DefaultBorderColor = E7Theme.InputBorder, BorderWidth = 1 };
         reset.Click += (_, _) => ResetSettings();
         _lblUpdateStatus = new Label { Name = "lblUpdateStatus", Text = "更新检查只访问 GitHub，不上传任何本地数据。", ForeColor = E7Theme.Muted, BackColor = Color.Transparent, Location = new Point(18, 124), Size = new Size(510, 32), TextAlign = ContentAlignment.MiddleLeft, AutoEllipsis = true };
         aboutCard.Controls.AddRange(new Control[] { versionLabel, _githubLink, _btnCheckUpdate, reset, _lblUpdateStatus });
@@ -354,18 +349,20 @@ public partial class MainForm
 
     private static void StyleDarkInput(AntdUI.InputNumber input)
     {
-        input.ColorScheme = AntdUI.TAMode.Dark; input.BackColor = E7Theme.Raised; input.ForeColor = E7Theme.Text; input.BorderColor = Color.FromArgb(90, E7Theme.Gold);
+        input.ColorScheme = AntdUI.TAMode.Auto; input.BackColor = E7Theme.Raised; input.ForeColor = E7Theme.Text; input.BorderColor = E7Theme.InputBorder;
     }
 
-    private void LayoutSettingsCards(Panel host, FlowLayoutPanel grid)
+    private void LayoutSettingsCards(Control host, FlowLayoutPanel grid)
     {
-        var available = Math.Max(ScalePixel(560), host.ClientSize.Width - ScalePixel(40));
+        var available = Math.Max(ScalePixel(560),
+            host.ClientSize.Width - ScalePixel(40) - SystemInformation.VerticalScrollBarWidth);
         var gap = ScalePixel(14);
-        var columns = available >= ScalePixel(980) ? 2 : 1;
-        var cardWidth = columns == 2 ? (available - gap) / 2 : available;
+        var columns = available >= ScalePixel(1120) ? 2 : 1;
+        var cardWidth = columns == 2 ? (available - gap * 2) / 2 : available - gap;
         grid.SuspendLayout();
+        grid.MaximumSize = new Size(available, 0);
         grid.Width = available;
-        foreach (Control card in grid.Controls) card.Width = cardWidth - (columns == 2 ? gap : 0);
+        foreach (Control card in grid.Controls) card.Width = cardWidth;
         grid.ResumeLayout(performLayout: true);
     }
 
@@ -493,7 +490,7 @@ public partial class MainForm
         _numHeroMatchThreshold.ValueChanged += (_, _) =>
         {
             SaveSettingsFromControls();
-            UpdateAdvice();
+            RefreshEquipmentEvaluation();
         };
         var matchUnit = new Label
         {
@@ -608,7 +605,7 @@ public partial class MainForm
             658);
         var rulesPanel = new Panel
         {
-            BackColor = Color.FromArgb(247, 249, 252),
+            BackColor = E7Theme.Raised,
             Location = new Point(24, 718),
             Size = new Size(690, 214),
             Padding = new Padding(12, 9, 12, 9),
@@ -617,7 +614,7 @@ public partial class MainForm
         {
             Dock = DockStyle.Fill,
             Font = new Font("Microsoft YaHei UI", 9.2F),
-            ForeColor = Color.FromArgb(66, 70, 77),
+            ForeColor = E7Theme.Text,
             Text = "• 红装赌速度：比紫装多一次强化机会，允许累计歪一跳。\r\n"
                    + "• 紫装只赌速度：鞋子除外；开启后忽略分数与匹配度，按严格速度阶梯处理。\r\n"
                    + "• 速度套速度规则：鞋子必须为速度主属性，其他部位必须含速度副属性。\r\n"
@@ -648,7 +645,7 @@ public partial class MainForm
             Name = "githubRepositoryLink",
             Text = "GitHub 项目主页",
             LinkColor = AccentColor,
-            ActiveLinkColor = Color.FromArgb(13, 71, 161),
+            ActiveLinkColor = E7Theme.AccentText,
             Location = new Point(165, 1012),
             Size = new Size(125, 34),
             TextAlign = ContentAlignment.MiddleLeft,
@@ -671,7 +668,7 @@ public partial class MainForm
         {
             Name = "lblUpdateStatus",
             Text = "更新检查只访问 GitHub，不上传任何本地数据。",
-            ForeColor = Color.FromArgb(95, 99, 104),
+            ForeColor = E7Theme.Muted,
             Location = new Point(24, 1050),
             Size = new Size(650, 28),
             TextAlign = ContentAlignment.MiddleLeft,
@@ -725,7 +722,7 @@ public partial class MainForm
         _isCheckingUpdate = true;
         _btnCheckUpdate.Enabled = false;
         _btnCheckUpdate.Text = "正在检查";
-        _lblUpdateStatus.ForeColor = Color.FromArgb(95, 99, 104);
+        _lblUpdateStatus.ForeColor = E7Theme.Muted;
         _lblUpdateStatus.Text = "正在连接 GitHub Releases…";
 
         try
@@ -733,6 +730,11 @@ public partial class MainForm
             var release = await GitHubUpdateService.GetLatestReleaseAsync();
             if (_shutdownRequested)
                 return;
+            if (release == null)
+            {
+                _lblUpdateStatus.Text = "当前发布渠道暂无可用的稳定版本。";
+                return;
+            }
             if (release.Version <= GitHubUpdateService.CurrentVersion)
             {
                 _lblUpdateStatus.ForeColor = AdviceContinueColor;
@@ -796,7 +798,7 @@ public partial class MainForm
         {
             Text = $"{title}\r\n{description}",
             Font = new Font("Microsoft YaHei UI", 10.5F, FontStyle.Bold),
-            ForeColor = Color.FromArgb(32, 33, 36),
+            ForeColor = E7Theme.Text,
             Location = new Point(24, top),
             Size = new Size(650, 52),
         };
@@ -830,18 +832,8 @@ public partial class MainForm
             _chkSimulateConversionStone.Checked = _settings.SimulateConversionStone;
             _numConversionStonePercent.Value = _settings.ConversionStonePercent;
             _chkConversionPreferProfileScore.Checked = _settings.ConversionPreferProfileScore;
-            _numStarForgeMaximumChanges.Value = _settings.StarForgeMaximumChanges;
             SelectPresetCombo(_comboProgressionPreset, _settings.ProgressionPreset);
             SelectPresetCombo(_comboProgressionPresetEquip, _settings.ProgressionPreset);
-            for (var i = 0; i < _starForgeRows.Count; i++)
-            {
-                var setting = _settings.StarForgeTargets[i];
-                var row = _starForgeRows[i];
-                row.Enabled.Checked = setting.Enabled;
-                row.Stat.SelectedValue = setting.StatName;
-                row.Minimum.Value = (decimal)setting.MinimumValue;
-                UpdateStarForgeRowUnit(row, setting.StatName);
-            }
         }
         finally
         {
@@ -877,13 +869,6 @@ public partial class MainForm
         _settings.SimulateConversionStone = _chkSimulateConversionStone.Checked;
         _settings.ConversionStonePercent = (int)_numConversionStonePercent.Value;
         _settings.ConversionPreferProfileScore = _chkConversionPreferProfileScore.Checked;
-        _settings.StarForgeMaximumChanges = (int)_numStarForgeMaximumChanges.Value;
-        _settings.StarForgeTargets = _starForgeRows.Select(row => new StarForgeTargetSetting
-        {
-            Enabled = row.Enabled.Checked,
-            StatName = GetSelectedStarForgeStat(row),
-            MinimumValue = (double)row.Minimum.Value,
-        }).ToList();
         _settings.DisabledDemandProfiles = _disabledDemandProfiles
             .OrderBy(key => key, StringComparer.Ordinal)
             .ToList();
@@ -927,12 +912,11 @@ public partial class MainForm
         _settings.SimulateConversionStone = defaults.SimulateConversionStone;
         _settings.ConversionStonePercent = defaults.ConversionStonePercent;
         _settings.ConversionPreferProfileScore = defaults.ConversionPreferProfileScore;
-        _settings.StarForgeMaximumChanges = defaults.StarForgeMaximumChanges;
-        _settings.StarForgeTargets = defaults.StarForgeTargets;
         _settings.ProgressionPreset = defaults.ProgressionPreset;
         _settings.OverlayEnabled = false;
         _settings.OverlayLeft = null;
         _settings.OverlayTop = null;
+        ApplyTheme(defaults.NightMode);
         _disabledDemandProfiles.Clear();
         _settings.DisabledDemandProfiles.Clear();
         LoadSettingsIntoControls();
@@ -976,7 +960,6 @@ public partial class MainForm
         if (_gearScanContent != null) _gearScanContent.Visible = selected == _gearScanTab;
         if (_gearAnalysisContent != null) _gearAnalysisContent.Visible = selected == _gearAnalysisTab;
         if (_autoEnhanceContent != null) _autoEnhanceContent.Visible = selected == _autoEnhanceTab;
-        if (_starForgeContent != null) _starForgeContent.Visible = selected == _starForgeTab;
         if (_demandBrowserControl != null) _demandBrowserControl.Visible = selected == _demandTab;
         if (_settingsContent != null) _settingsContent.Visible = selected == _settingsTab;
 
@@ -990,14 +973,8 @@ public partial class MainForm
     private void ApplyRecognitionAvailability(bool showHotKeySuccess)
     {
         ApplyAdbControlAvailability();
-        var overlayPolling = IsOverlayOpen && !_shutdownRequested && !IsAutomationRunning;
-        if (_overlayTimer != null)
-            _overlayTimer.Enabled = overlayPolling;
-        continuousRecognitionTimer.Enabled = !_shutdownRequested && IsEquipmentTabActive
-                                             && !IsAutomationRunning
-                                             && chkContinuousRecognition.Checked
-                                             && !overlayPolling;
-        if (_shutdownRequested || IsAutomationRunning || (!IsEquipmentTabActive && !IsOverlayOpen))
+        ArmRecognitionTimers();
+        if (_shutdownRequested || IsAutoEnhancing || (!IsEquipmentTabActive && !IsOverlayOpen))
         {
             _continuousFrameGate.Invalidate();
             if (_registeredRecognitionHotKey != Keys.None)

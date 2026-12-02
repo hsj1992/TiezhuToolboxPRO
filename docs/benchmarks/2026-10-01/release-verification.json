@@ -1,0 +1,12 @@
+{
+  "Success": true,
+  "Executable": "D:\\TiezhuToolboxPRO\\tmp\\integration-final-verification-20261001\\独立 验收\\铁柱工具箱PRO.exe",
+  "Sha256": "1D3DDA6672A694F2AEA44B937AF54E08D8F0856ECDA1A9A75864267D35E58B3A",
+  "Bytes": 261944010,
+  "VerifiedResources": 435,
+  "Runs": 2,
+  "Reports": [
+    "self-check-1.json",
+    "self-check-2.json"
+  ]
+}

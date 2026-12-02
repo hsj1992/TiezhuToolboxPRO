@@ -69,10 +69,6 @@ public partial class MainForm
         using var path = GetRoundedRectPath(new Rectangle(1, 1, size - 3, size - 3), radius);
         g.SetClip(path);
         g.DrawImage(src, 0, 0, size, size);
-        g.ResetClip();
-
-        using var borderPen = new Pen(E7Theme.Gold, Math.Max(1.2F, size / 36F));
-        g.DrawPath(borderPen, path);
         return bmp;
     }
 

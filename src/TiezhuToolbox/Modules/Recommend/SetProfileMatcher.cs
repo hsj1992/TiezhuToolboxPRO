@@ -13,7 +13,7 @@ public static class SetProfileMatcher
         double InitialValue,
         double EnhancedValue,
         bool IsMain);
-    private sealed record ScoreResult(double Score, List<string> MatchedStats, double MainEffectiveValue);
+    private readonly record struct ScoreResult(double Score, List<string> MatchedStats, double MainEffectiveValue);
 
     /// <summary>
     /// 轻量子类评分结果：不含英雄配装列表。转换模拟、建议门槛等只需要分数与权重的场景
@@ -36,7 +36,8 @@ public static class SetProfileMatcher
         int top = 5,
         IReadOnlySet<string>? disabledProfileKeys = null,
         bool necklaceMainStatRule = false,
-        double offStatPenaltyScale = 1)
+        double offStatPenaltyScale = 1,
+        CustomDemandProfileSnapshot? customProfiles = null)
     {
         var database = DemandDatabase.Instance;
         if (!database.IsLoaded)
@@ -45,7 +46,7 @@ public static class SetProfileMatcher
         var set = database.FindSet(info.SetName);
         return set == null
             ? Array.Empty<ProfileScoreEntry>()
-            : ScoreProfiles(info, set, top, disabledProfileKeys, necklaceMainStatRule, offStatPenaltyScale);
+            : ScoreProfiles(info, set, top, disabledProfileKeys, necklaceMainStatRule, offStatPenaltyScale, customProfiles);
     }
 
     /// <summary>使用指定套装数据做轻量子类评分，供回归测试使用。</summary>
@@ -55,9 +56,10 @@ public static class SetProfileMatcher
         int top = 5,
         IReadOnlySet<string>? disabledProfileKeys = null,
         bool necklaceMainStatRule = false,
-        double offStatPenaltyScale = 1)
+        double offStatPenaltyScale = 1,
+        CustomDemandProfileSnapshot? customProfiles = null)
     {
-        var scored = ScoreProfilesCore(info, set, GetProfiles(set), top, disabledProfileKeys, necklaceMainStatRule, offStatPenaltyScale);
+        var scored = ScoreProfilesCore(info, set, GetProfiles(set, customProfiles: customProfiles), top, disabledProfileKeys, necklaceMainStatRule, offStatPenaltyScale);
         return scored == null ? Array.Empty<ProfileScoreEntry>() : scored.Value.Entries;
     }
 
@@ -67,7 +69,8 @@ public static class SetProfileMatcher
         int top = 5,
         IReadOnlySet<string>? disabledProfileKeys = null,
         bool necklaceMainStatRule = false,
-        double offStatPenaltyScale = 1)
+        double offStatPenaltyScale = 1,
+        CustomDemandProfileSnapshot? customProfiles = null)
     {
         var database = DemandDatabase.Instance;
         if (!database.IsLoaded)
@@ -76,7 +79,7 @@ public static class SetProfileMatcher
         var set = database.FindSet(info.SetName);
         return set == null
             ? Array.Empty<SetProfileRecommendation>()
-            : MatchProfiles(info, set, GetProfiles(set), top, disabledProfileKeys, necklaceMainStatRule, offStatPenaltyScale);
+            : MatchProfiles(info, set, GetProfiles(set, customProfiles: customProfiles), top, disabledProfileKeys, necklaceMainStatRule, offStatPenaltyScale);
     }
 
     /// <summary>使用指定套装数据匹配，供回归测试使用。</summary>
@@ -92,19 +95,20 @@ public static class SetProfileMatcher
     /// <summary>取得内置子类及已启用的手动子类；手动数据始终保留在独立存储中。</summary>
     public static IReadOnlyList<DemandProfile> GetProfiles(
         DemandSet set,
-        bool includeDisabledCustomProfiles = false)
+        bool includeDisabledCustomProfiles = false,
+        CustomDemandProfileSnapshot? customProfiles = null)
     {
         var profiles = new List<DemandProfile>(set.Profiles);
-        profiles.AddRange(CustomDemandProfileStore.Instance.GetProfiles(set.Code)
-            .Where(profile => includeDisabledCustomProfiles || profile.Enabled)
-            .Select(profile => profile.ToDemandProfile()));
+        profiles.AddRange((customProfiles ?? CustomDemandProfileStore.Instance.CaptureSnapshot())
+            .GetProfiles(set.Code, includeDisabledCustomProfiles));
         return profiles;
     }
 
     /// <summary>取得当前真正参与匹配的内置及手动子类。</summary>
     public static IReadOnlyList<DemandProfile> GetMatchableProfiles(
         DemandSet set,
-        IReadOnlySet<string>? disabledProfileKeys = null) => GetProfiles(set)
+        IReadOnlySet<string>? disabledProfileKeys = null,
+        CustomDemandProfileSnapshot? customProfiles = null) => GetProfiles(set, customProfiles: customProfiles)
         .Where(profile => disabledProfileKeys == null
                           || !disabledProfileKeys.Contains(CreateProfileKey(set.Code, profile.Id)))
         .ToList();
@@ -181,33 +185,29 @@ public static class SetProfileMatcher
         if (slotCount <= 0)
             return null;
 
+        var hasMain = components.Any(component => component.IsMain);
         var entries = profiles
             .Where(profile => disabledProfileKeys == null
                               || !disabledProfileKeys.Contains(CreateProfileKey(set.Code, profile.Id)))
             .Where(profile => !necklaceMainStatRule
                               || NecklaceMainStatRules.Evaluate(info, set.Code, profile).IsAllowed)
-            .Select(profile =>
-            {
-                var aggregate = Calculate(profile.Stats, profile.Weights, components, slotCount, offStatPenaltyScale);
-                var mainContribution = components.FirstOrDefault(component => component.IsMain) is not null
-                    ? $"{mainStatText}；对子类有效价值 {aggregate.MainEffectiveValue:0.##}"
-                    : string.Empty;
-                return new ProfileScoreEntry(
+            .Select(profile => (Profile: profile,
+                Result: Calculate(profile.Stats, profile.Weights, components, slotCount, offStatPenaltyScale)))
+            .Where(candidate => candidate.Result.Score > 0)
+            .OrderByDescending(candidate => candidate.Result.Score)
+            .ThenByDescending(candidate => candidate.Profile.DemandWeight)
+            .ThenBy(candidate => candidate.Profile.Name, StringComparer.CurrentCulture)
+            .Take(top)
+            .Select(candidate => new ProfileScoreEntry(
                     set.Code,
                     set.Name,
-                    profile.Id,
-                    profile.Name,
-                    aggregate.Score,
-                    profile.DemandWeight,
-                    aggregate.MatchedStats,
-                    mainContribution,
-                    profile);
-            })
-            .Where(entry => entry.Score > 0)
-            .OrderByDescending(entry => entry.Score)
-            .ThenByDescending(entry => entry.DemandWeight)
-            .ThenBy(entry => entry.ProfileName, StringComparer.CurrentCulture)
-            .Take(top)
+                    candidate.Profile.Id,
+                    candidate.Profile.Name,
+                    candidate.Result.Score,
+                    candidate.Profile.DemandWeight,
+                    candidate.Result.MatchedStats,
+                    hasMain ? $"{mainStatText}；对子类有效价值 {candidate.Result.MainEffectiveValue:0.##}" : string.Empty,
+                    candidate.Profile))
             .ToList();
 
         return (entries, components, slotCount);
@@ -377,10 +377,47 @@ public static class SetProfileMatcher
         if (desired.Count == 0)
             return new ScoreResult(0, new List<string>(), 0);
 
-        var present = components.Select(component => component.Name)
-            .Where(desired.Contains)
-            .Distinct(StringComparer.Ordinal)
-            .ToList();
+        var matchedCapacity = Math.Min(components.Count, desired.Count);
+        var present = new List<string>(matchedCapacity);
+        // 同名词条只计一份覆盖率，配点比较仍累计它们的实际价值，并保留首次出现顺序。
+        Span<double> valuesByStat = matchedCapacity <= 16
+            ? stackalloc double[matchedCapacity]
+            : new double[matchedCapacity];
+        var usefulValue = 0d;
+        var mainEffectiveValue = 0d;
+        var fullPenalty = 0d;
+        double? bestReplacementSaving = null;
+        foreach (var component in components)
+        {
+            if (desired.Contains(component.Name))
+            {
+                usefulValue += component.Value;
+                if (component.IsMain)
+                    mainEffectiveValue += component.Value;
+                var index = present.IndexOf(component.Name);
+                if (index >= 0)
+                    valuesByStat[index] += component.Value;
+                else
+                {
+                    valuesByStat[present.Count] = component.Value;
+                    present.Add(component.Name);
+                }
+            }
+            else
+            {
+                fullPenalty += component.Value;
+                // 只有歪副属性可作为修改目标，错误主属性按全额处罚。
+                if (!component.IsMain)
+                {
+                    var saving = component.InitialValue * (1 - ReplacedInitialStatPenalty);
+                    if (bestReplacementSaving is not double best || saving > best || double.IsNaN(best))
+                        bestReplacementSaving = saving;
+                }
+            }
+        }
+
+        if (usefulValue <= 0)
+            return new ScoreResult(0, present, 0);
 
         var targetCount = Math.Min(slotCount, desired.Count);
         var coverageDenominator = desired
@@ -395,26 +432,14 @@ public static class SetProfileMatcher
                 0,
                 1);
 
-        var usefulValue = components
-            .Where(component => desired.Contains(component.Name))
-            .Sum(component => component.Value);
-        if (usefulValue <= 0)
-            return new ScoreResult(0, present, 0);
-
-        var offProfilePenalty = CalculateOffProfilePenalty(desired, components);
+        var offProfilePenalty = Math.Max(0, fullPenalty - bestReplacementSaving.GetValueOrDefault());
         if (offStatPenaltyScale != 1d)
             offProfilePenalty *= Math.Max(0, offStatPenaltyScale);
         var effectiveness = Math.Clamp(
             usefulValue / (usefulValue + offProfilePenalty),
             0,
             1);
-        var allocationQuality = CalculateDistributionAlignment(
-            desired,
-            rawWeights,
-            components);
-        var mainEffectiveValue = components
-            .Where(component => component.IsMain && desired.Contains(component.Name))
-            .Sum(component => component.Value);
+        var allocationQuality = CalculateDistributionAlignment(present, rawWeights, valuesByStat);
 
         return new ScoreResult(
             Math.Round(100 * effectiveness * coverage * allocationQuality, 1),
@@ -423,54 +448,29 @@ public static class SetProfileMatcher
     }
 
     /// <summary>
-    /// 装备只能修改一条副属性：选择初始价值最高的一条歪副属性作为修改目标，
-    /// 其强化增量全额损失、初始值按20%损失；其他歪属性及错误主属性全额处罚。
-    /// </summary>
-    private static double CalculateOffProfilePenalty(
-        IReadOnlyCollection<string> desired,
-        IReadOnlyList<ScoreComponent> components)
-    {
-        var offProfile = components
-            .Where(component => !desired.Contains(component.Name))
-            .ToList();
-        var fullPenalty = offProfile.Sum(component => component.Value);
-        var bestReplacementSaving = offProfile
-            .Where(component => !component.IsMain)
-            .Select(component => component.InitialValue * (1 - ReplacedInitialStatPenalty))
-            .DefaultIfEmpty(0)
-            .Max();
-        return Math.Max(0, fullPenalty - bestReplacementSaving);
-    }
-
-    /// <summary>
     /// 使用归一化 Jensen-Shannon 散度比较“需求权重分布”和“实际有效分分布”。
     /// 缺失属性已由覆盖率处罚，因此这里只比较已经命中的有效属性，避免重复扣分。
     /// </summary>
     private static double CalculateDistributionAlignment(
-        IReadOnlyCollection<string> desired,
+        IReadOnlyList<string> present,
         IReadOnlyDictionary<string, double> rawWeights,
-        IReadOnlyList<ScoreComponent> components)
+        ReadOnlySpan<double> valuesByStat)
     {
-        var values = components
-            .Where(component => desired.Contains(component.Name))
-            .GroupBy(component => component.Name, StringComparer.Ordinal)
-            .ToDictionary(
-                group => group.Key,
-                group => group.Sum(component => component.Value),
-                StringComparer.Ordinal);
-        if (values.Count == 0)
-            return 0;
-
-        var weightSum = values.Keys.Sum(stat => rawWeights.GetValueOrDefault(stat));
-        var valueSum = values.Values.Sum();
+        var weightSum = 0d;
+        var valueSum = 0d;
+        for (var index = 0; index < present.Count; index++)
+        {
+            weightSum += rawWeights.GetValueOrDefault(present[index]);
+            valueSum += valuesByStat[index];
+        }
         if (weightSum <= 0 || valueSum <= 0)
             return 0;
 
         var divergence = 0d;
-        foreach (var (stat, value) in values)
+        for (var index = 0; index < present.Count; index++)
         {
-            var targetShare = rawWeights.GetValueOrDefault(stat) / weightSum;
-            var actualShare = value / valueSum;
+            var targetShare = rawWeights.GetValueOrDefault(present[index]) / weightSum;
+            var actualShare = valuesByStat[index] / valueSum;
             var middle = (targetShare + actualShare) / 2;
             divergence += 0.5 * targetShare * Math.Log2(targetShare / middle);
             divergence += 0.5 * actualShare * Math.Log2(actualShare / middle);

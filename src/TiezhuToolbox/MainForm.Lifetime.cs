@@ -28,8 +28,12 @@ public partial class MainForm
 
     protected override async void OnFormClosing(FormClosingEventArgs e)
     {
+        // WinForms 先通知被拥有的窗口。工坊等待搜索收尾时会暂缓父窗口关闭，
+        // 这不是用户撤销退出：主窗体仍须取消任务、等待工坊并自动完成最后一次 Close。
+        var workshopIsDraining = e.Cancel && OwnedForms.OfType<HeroGearWorkshopForm>()
+            .Any(workshop => workshop.WaitingForOwnerClose);
         base.OnFormClosing(e);
-        if (e.Cancel || _shutdownComplete)
+        if ((e.Cancel && !workshopIsDraining) || _shutdownComplete)
             return;
 
         e.Cancel = true;
@@ -51,7 +55,6 @@ public partial class MainForm
         }
         _shutdownCancellation.Cancel();
         _autoEnhanceCancellation?.Cancel();
-        _starForgeCancellation?.Cancel();
         RequestGearScanShutdown();
         RequestGearAnalysisShutdown();
         try

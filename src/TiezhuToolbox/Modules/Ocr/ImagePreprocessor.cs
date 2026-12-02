@@ -49,28 +49,28 @@ public class ImagePreprocessor
     /// <summary>在画面左侧 25%～46% 范围内寻找贯穿装备面板的竖向分隔线。</summary>
     private static unsafe int FindEquipmentPanelRight(Mat source)
     {
-        using var gray = new Mat();
-        if (source.Channels() == 1)
-            source.CopyTo(gray);
-        else if (source.Channels() == 4)
-            Cv2.CvtColor(source, gray, ColorConversionCodes.BGRA2GRAY);
-        else
-            Cv2.CvtColor(source, gray, ColorConversionCodes.BGR2GRAY);
-
         var startX = Math.Clamp((int)(source.Width * 0.25), 0, source.Width - 2);
         var endX = Math.Clamp((int)(source.Width * 0.46), startX + 1, source.Width - 1);
         var startY = Math.Clamp((int)(source.Height * 0.12), 0, source.Height - 1);
         var endY = Math.Clamp((int)(source.Height * 0.90), startY + 1, source.Height);
-        var step = (int)gray.Step();
-        var data = (byte*)gray.Data;
+        var width = endX - startX;
+        var height = endY - startY;
+        using var region = new Mat(source, new Rect(startX, startY, width + 1, height));
+        using var gray = new Mat();
+        var channels = source.Channels();
+        if (channels != 1)
+            Cv2.CvtColor(region, gray, channels == 4 ? ColorConversionCodes.BGRA2GRAY : ColorConversionCodes.BGR2GRAY);
+        var samplesImage = channels == 1 ? region : gray;
+        var step = samplesImage.Step();
+        var data = (byte*)samplesImage.Data;
 
         var bestX = Math.Clamp((int)(source.Width * 0.45), 1, source.Width);
         var bestAverage = 0.0;
-        for (var x = startX; x < endX; x++)
+        for (var x = 0; x < width; x++)
         {
             long difference = 0;
             var samples = 0;
-            for (var y = startY; y < endY; y += 2)
+            for (var y = 0; y < height; y += 2)
             {
                 var row = data + y * step;
                 difference += Math.Abs(row[x + 1] - row[x]);
@@ -81,7 +81,7 @@ public class ImagePreprocessor
             if (average > bestAverage)
             {
                 bestAverage = average;
-                bestX = x;
+                bestX = startX + x;
             }
         }
 
@@ -215,5 +215,23 @@ public class ImagePreprocessor
         converted.Dispose();
 
         return bitmap;
+    }
+
+    /// <summary>把 PNG 缩到预览区以内再转成 Bitmap。调用方负责释放返回值。</summary>
+    public static Bitmap CreateScaledPreview(byte[] png, int maxWidth, int maxHeight)
+    {
+        using var mat = Cv2.ImDecode(png, ImreadModes.Color);
+        if (mat.Empty())
+            return new Bitmap(1, 1);
+        if (maxWidth > 0 && maxHeight > 0 && (mat.Width > maxWidth || mat.Height > maxHeight))
+        {
+            var scale = Math.Min(maxWidth / (double)mat.Width, maxHeight / (double)mat.Height);
+            var width = Math.Max(1, (int)Math.Round(mat.Width * scale));
+            var height = Math.Max(1, (int)Math.Round(mat.Height * scale));
+            using var resized = new Mat();
+            Cv2.Resize(mat, resized, new OpenCvSharp.Size(width, height), 0, 0, InterpolationFlags.Area);
+            return MatToBitmap(resized);
+        }
+        return MatToBitmap(mat);
     }
 }

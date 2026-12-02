@@ -1,4 +1,4 @@
-using System.Reflection;
+using System.Diagnostics;
 using TiezhuToolbox;
 
 namespace OcrTest;
@@ -8,7 +8,7 @@ internal static class NotifyRegression
     public static void Run()
     {
         var path = CompletionAlert.ResolveSoundPath()
-            ?? throw new InvalidOperationException("未找到自动强化完成提示音 Assets/Sound/音效.mp3");
+            ?? throw new InvalidOperationException($"未找到自动强化完成提示音 {CompletionAlert.SoundFileName}");
         var info = new FileInfo(path);
         if (info.Length < 1024)
             throw new InvalidOperationException($"完成提示音过小：{info.Length} 字节");
@@ -29,17 +29,30 @@ internal static class NotifyRegression
                 form.Show();
                 Application.DoEvents();
                 if (!CompletionAlert.TryPlaySound())
-                    throw new InvalidOperationException("无法播放 Assets/Sound/音效.mp3");
+                    throw new InvalidOperationException($"无法播放 {CompletionAlert.SoundFileName}");
                 CompletionAlert.Notify(form);
-                Application.DoEvents();
+                using var process = Process.GetCurrentProcess();
+                var watch = Stopwatch.StartNew();
+                while (watch.Elapsed < TimeSpan.FromMilliseconds(300))
+                {
+                    process.Refresh();
+                    if (process.Modules.Cast<ProcessModule>().Any(module =>
+                        module.ModuleName.Equals("LAVAudio.ax", StringComparison.OrdinalIgnoreCase)))
+                        throw new InvalidOperationException("播放完成提示音时加载了 LAV Audio Decoder");
+                    Application.DoEvents();
+                    Thread.Sleep(20);
+                }
                 CompletionAlert.ClearAttention(form);
                 Application.DoEvents();
-                CompletionAlert.Release();
                 form.Close();
             }
             catch (Exception ex)
             {
                 failure = ex;
+            }
+            finally
+            {
+                CompletionAlert.Release();
             }
         });
         thread.SetApartmentState(ApartmentState.STA);
@@ -49,11 +62,6 @@ internal static class NotifyRegression
         if (failure != null)
             throw new InvalidOperationException("完成提示音回归失败", failure);
 
-        var flags = BindingFlags.NonPublic | BindingFlags.Static;
-        if (typeof(CompletionAlert).GetMethod("SendMci", flags) == null
-            || typeof(CompletionAlert).GetMethod("RequestAttention", flags) == null)
-            throw new InvalidOperationException("完成提示缺少音效或任务栏提醒实现");
-
-        Console.WriteLine($"完成提示音回归通过：{path}（{info.Length} 字节）");
+        Console.WriteLine($"完成提示音回归通过：{path}（{info.Length} 字节），播放期间未加载 LAV Audio Decoder");
     }
 }

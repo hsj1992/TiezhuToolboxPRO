@@ -27,10 +27,20 @@ public enum EnhanceAdvice
     GiveUpFixedMain,
 }
 
-/// <summary>强化建议结果：结论 + 展示文本 + 判定依据。</summary>
+/// <summary>转换是否为达到保留门槛的必要条件，独立于显示文案。</summary>
+public enum ConversionRequirement
+{
+    None,
+    Optional,
+    Required,
+}
+
+/// <summary>强化建议结果：业务状态与显示文案分开，改提示文字不改变分类。</summary>
 public record EnhanceAdviceResult(EnhanceAdvice Advice, string Text, string Detail)
 {
     public bool UsesUnconvertedRoute { get; init; }
+    public ConversionRequirement Conversion { get; init; }
+    public bool IsTransitional { get; init; }
 }
 
 /// <summary>
@@ -105,15 +115,16 @@ public static class EnhancementAdvisor
         bool conversionPreferProfileScore = false,
         ConversionSimulation? precomputedConversion = null,
         int conversionStonePercent = 100,
-        ProgressionPolicy? progression = null)
+        ProgressionPolicy? progression = null,
+        CustomDemandProfileSnapshot? customProfiles = null)
     {
         progression ??= ProgressionPolicy.Standard;
         var simulation = precomputedConversion ?? ConversionStoneSimulator.Evaluate(
             info, simulateConversionStone, conversionPreferProfileScore, disabledDemandProfiles,
-            conversionStonePercent, criticalNecklaceMainStatRule, progression.OffStatPenaltyScale);
+            conversionStonePercent, criticalNecklaceMainStatRule, progression.OffStatPenaltyScale, customProfiles);
         var result = AnalyzeEffective(info, leftThreshold, rightThreshold, level88Threshold,
             minimumDemandMatchScore, heroicOnlyGambleSpeed, speedSetRequiresSpeed,
-            criticalNecklaceMainStatRule, disabledDemandProfiles, simulation, progression);
+            criticalNecklaceMainStatRule, disabledDemandProfiles, simulation, progression, customProfiles);
         if (!simulation.Applied)
             return result;
 
@@ -122,7 +133,7 @@ public static class EnhancementAdvisor
         var originalResult = AnalyzeEffective(info, leftThreshold, rightThreshold, level88Threshold,
             minimumDemandMatchScore, heroicOnlyGambleSpeed, speedSetRequiresSpeed,
             criticalNecklaceMainStatRule, disabledDemandProfiles,
-            new ConversionSimulation(true, original, original.Score, string.Empty), progression);
+            new ConversionSimulation(true, original, original.Score, string.Empty), progression, customProfiles);
         var originalLabel = info.Level == 85 ? "仅重铸、不转换" : "保持当前、不再转换";
         var comparison = $"{originalLabel}分数 {original.Score:0.##}；"
             + $"不转换方案：{originalResult.Text}（{originalResult.Detail}）";
@@ -149,6 +160,11 @@ public static class EnhancementAdvisor
         };
         return result with
         {
+            Conversion = result.Advice is EnhanceAdvice.Keep or EnhanceAdvice.Reforge
+                ? originalResult.Advice == result.Advice
+                    ? ConversionRequirement.Optional
+                    : ConversionRequirement.Required
+                : ConversionRequirement.None,
             Text = text,
             Detail = $"当前实际分数 {EquipmentScoreCalculator.Calculate(info.SubStats):0.##}；"
                 + (originalResult.Advice is EnhanceAdvice.Keep or EnhanceAdvice.Reforge
@@ -165,7 +181,7 @@ public static class EnhancementAdvisor
         EquipmentInfo info, double leftThreshold, double rightThreshold, double level88Threshold,
         double minimumDemandMatchScore, bool heroicOnlyGambleSpeed, bool speedSetRequiresSpeed,
         bool criticalNecklaceMainStatRule, IReadOnlySet<string>? disabledDemandProfiles,
-        ConversionSimulation simulation, ProgressionPolicy progression)
+        ConversionSimulation simulation, ProgressionPolicy progression, CustomDemandProfileSnapshot? customProfiles)
     {
         minimumDemandMatchScore = Math.Clamp(minimumDemandMatchScore, 0, 100);
         var part = EquipmentRules.DetectPart(info.Quality);
@@ -212,7 +228,7 @@ public static class EnhancementAdvisor
             if (leftScoreAdvice != null)
                 return ApplyHeroMatchGate(
                     info, leftScoreAdvice, speed, enhance, minimumDemandMatchScore, isLegendary,
-                    criticalNecklaceMainStatRule, disabledDemandProfiles, progression);
+                    criticalNecklaceMainStatRule, disabledDemandProfiles, progression, customProfiles);
 
             var transitional = TransitionalAdvice(info, part, score, enhance, threshold, useKeepLadder, progression);
             if (transitional != null)
@@ -240,7 +256,7 @@ public static class EnhancementAdvisor
         if (byScore != null)
             return ApplyHeroMatchGate(
                 info, byScore, GetSpeed(info), enhance, minimumDemandMatchScore, isLegendary,
-                criticalNecklaceMainStatRule, disabledDemandProfiles, progression);
+                criticalNecklaceMainStatRule, disabledDemandProfiles, progression, customProfiles);
 
         var rightTransitional = TransitionalAdvice(info, part, score, enhance, threshold, useKeepLadder, progression);
         if (rightTransitional != null)
@@ -304,7 +320,8 @@ public static class EnhancementAdvisor
             if (score < required * ProgressionPolicy.TransitionalScoreRatio)
                 return null;
             return new EnhanceAdviceResult(EnhanceAdvice.Continue, "主属性正确，可作过渡",
-                $"85 级过渡：分数 {score:0.##} 达到 +{cap} 前要求 {required:0.##} 的 {ProgressionPolicy.TransitionalScoreRatio:0%}，主属性可用");
+                $"85 级过渡：分数 {score:0.##} 达到 +{cap} 前要求 {required:0.##} 的 {ProgressionPolicy.TransitionalScoreRatio:0%}，主属性可用")
+            { IsTransitional = true };
         }
 
         return null;
@@ -323,7 +340,8 @@ public static class EnhancementAdvisor
         bool allowOneMiss,
         bool criticalNecklaceMainStatRule,
         IReadOnlySet<string>? disabledDemandProfiles,
-        ProgressionPolicy progression)
+        ProgressionPolicy progression,
+        CustomDemandProfileSnapshot? customProfiles)
     {
         // 速度散件不依赖某个输出/坦克用途，不能被该用途的主属性要求否决。
         if (HasSpeedPotential(speed, enhance, allowOneMiss, progression))
@@ -335,11 +353,10 @@ public static class EnhancementAdvisor
             return scoreAdvice;
 
         // 分数达标门槛只关心最佳子类与项链主属性适配，走轻量评分入口，不生成英雄配装列表。
-        var scoredProfiles = SetProfileMatcher.ScoreProfiles(
-            info, top: int.MaxValue, disabledProfileKeys: disabledDemandProfiles,
+        var bestMatch = SetProfileMatcher.ScoreProfiles(
+            info, top: 1, disabledProfileKeys: disabledDemandProfiles,
             necklaceMainStatRule: criticalNecklaceMainStatRule,
-            offStatPenaltyScale: progression.OffStatPenaltyScale);
-        var bestMatch = scoredProfiles.FirstOrDefault();
+            offStatPenaltyScale: progression.OffStatPenaltyScale, customProfiles: customProfiles).FirstOrDefault();
         var isFilteredNecklace = criticalNecklaceMainStatRule
             && EquipmentRules.DetectPart(info.Quality) == EquipmentPart.Necklace;
         if (bestMatch?.Score >= minimumDemandMatchScore)
@@ -361,7 +378,7 @@ public static class EnhancementAdvisor
         {
             var unfiltered = SetProfileMatcher.ScoreProfiles(info, top: 1,
                 disabledProfileKeys: disabledDemandProfiles,
-                offStatPenaltyScale: progression.OffStatPenaltyScale).FirstOrDefault();
+                offStatPenaltyScale: progression.OffStatPenaltyScale, customProfiles: customProfiles).FirstOrDefault();
             if (unfiltered != null && MainStatCompatibility(info, unfiltered) is { IsAllowed: false } compatibility)
                 return new EnhanceAdviceResult(EnhanceAdvice.GiveUp, "项链无适配用途，建议放弃",
                     $"{compatibility.Detail}；其他用途：{matchDetail}；速度 {speed} 未达当前强化档位要求");

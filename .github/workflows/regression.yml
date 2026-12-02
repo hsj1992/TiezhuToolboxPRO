@@ -16,17 +16,37 @@ jobs:
       - uses: actions/checkout@v6
       - uses: actions/setup-dotnet@v4
         with:
-          dotnet-version: "9.0.x"
+          dotnet-version: "10.0.x"
       - name: 编译主程序与回归工具
-        run: dotnet build tools/OcrTest/OcrTest.csproj --configuration Release
+        run: dotnet build tools/OcrTest/OcrTest.csproj --configuration Release --runtime win-x64 -p:SelfContained=false
       - name: 核心逻辑单元测试
-        run: dotnet test tests/TiezhuToolbox.Tests/TiezhuToolbox.Tests.csproj --configuration Release
+        run: dotnet test tests/TiezhuToolbox.Tests/TiezhuToolbox.Tests.csproj --configuration Release --runtime win-x64 -p:SelfContained=false
       - name: 算法、数据、扫描与任务生命周期回归
         shell: pwsh
         run: |
-          foreach ($mode in @('--synthetic', '--demand-data', '--gear-scan', '--process-timeout', '--config-smoke', '--lifetime-smoke', '--notify-smoke', '--ocr-conversion')) {
-            dotnet run --project tools/OcrTest --configuration Release --no-build -- $mode
+          foreach ($mode in @('--synthetic', '--demand-data', '--gear-scan', '--gear-analysis', '--baili', '--process-timeout', '--config-smoke', '--lifetime-smoke', '--frame-smoke', '--evaluation-smoke', '--workshop-smoke', '--notify-smoke', '--ocr-conversion', '--ocr-confidence')) {
+            dotnet run --project tools/OcrTest --configuration Release --runtime win-x64 -p:SelfContained=false --no-build -- $mode
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           }
       - name: 固定截图逐字段回归
-        run: dotnet run --project tools/OcrTest --configuration Release --no-build
+        run: dotnet run --project tools/OcrTest --configuration Release --runtime win-x64 -p:SelfContained=false --no-build
+      - name: 推理参数结果一致性（不设耗时门槛）
+        run: dotnet run --project tools/OcrTest --configuration Release --runtime win-x64 -p:SelfContained=false --no-build -- --ocr-experiment --runs 1 --warmup 1 --rounds 1 --profiles default,4-4-off --label ci-correctness --json tmp/ocr-experiment-smoke.json
+      - name: 自动强化真实截图离线回放
+        shell: pwsh
+        run: |
+          foreach ($script in Get-ChildItem tools/OcrTest/Fixtures/AutomationReplay/*.json) {
+            dotnet run --project tools/OcrTest --configuration Release --runtime win-x64 -p:SelfContained=false --no-build -- --automation-replay $script.FullName
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+      - name: 需求增量合并不变式
+        run: dotnet run --project tools/DemandDataRefresh --configuration Release --runtime win-x64 -p:SelfContained=false -- --self-test
+      - name: 离线循环集成验收
+        run: dotnet run --project tools/OcrTest --configuration Release --runtime win-x64 -p:SelfContained=false --no-build -- --integration-soak --iterations 14 --json tmp/integration-soak.json
+      - name: 保存循环验收报告
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: integration-soak
+          path: tmp/integration-soak.json
+          if-no-files-found: warn

@@ -34,17 +34,17 @@ internal static class E7Notifications
         if (owner == null || owner.IsDisposed) return false;
         return AntdUI.Modal.open(new AntdUI.Modal.Config(owner, title, message, AntdUI.TType.Warn)
         {
-            ColorScheme = AntdUI.TAMode.Dark, OkText = "确认", CancelText = "取消",
+            ColorScheme = AntdUI.TAMode.Auto, OkText = "确认", CancelText = "取消",
             DefaultFocus = false, DefaultAcceptButton = false,
             MaskClosable = false,
             OnButtonStyle = (_, button) =>
             {
-                button.ColorScheme = AntdUI.TAMode.Dark;
+                button.ColorScheme = AntdUI.TAMode.Auto;
                 button.DefaultBack = E7Theme.Raised;
                 button.BackColor = E7Theme.Raised;
-                button.ForeColor = E7Theme.Gold;
-                button.BackHover = Color.FromArgb(54, 48, 36);
-                button.DefaultBorderColor = E7Theme.Gold;
+                button.ForeColor = E7Theme.AccentText;
+                button.BackHover = E7Theme.Hover;
+                button.DefaultBorderColor = E7Theme.AccentText;
             },
         }) == DialogResult.OK;
     }

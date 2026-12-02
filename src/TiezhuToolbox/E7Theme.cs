@@ -3,20 +3,9 @@ using TiezhuToolbox.Modules.Ocr;
 
 namespace TiezhuToolbox;
 
-/// <summary>装备页共用的暗金色板与绘图原语；绘图资源在调用内释放，不持有全局 GDI 句柄。</summary>
-internal static class E7Theme
+/// <summary>全局色板与绘图原语。绘图资源在调用内释放。</summary>
+internal static partial class E7Theme
 {
-    internal static readonly Color Background = Color.FromArgb(11, 16, 29);
-    internal static readonly Color Surface = Color.FromArgb(16, 22, 38);
-    internal static readonly Color Raised = Color.FromArgb(24, 33, 51);
-    internal static readonly Color Gold = Color.FromArgb(197, 160, 89);
-    internal static readonly Color Amber = Color.FromArgb(251, 191, 36);
-    internal static readonly Color Text = Color.FromArgb(233, 235, 242);
-    internal static readonly Color Muted = Color.FromArgb(166, 177, 198);
-    internal static readonly Color Red = Color.FromArgb(239, 68, 68);
-    internal static readonly Color Purple = Color.FromArgb(192, 132, 252);
-    internal static readonly Color Green = Color.FromArgb(110, 231, 183);
-
     internal static GraphicsPath RoundedRect(Rectangle rect, int radius)
     {
         var path = new GraphicsPath();
@@ -36,23 +25,24 @@ internal static class E7Theme
         graphics.SmoothingMode = SmoothingMode.AntiAlias;
         bounds.Inflate(-1, -1);
         using var path = RoundedRect(bounds, (int)(8 * scale));
-        using var pen = new Pen(Color.FromArgb(70, Gold), Math.Max(1, scale));
+        using var pen = new Pen(Border, Math.Max(1, scale));
         graphics.DrawPath(pen, path);
     }
 
-    internal static void DrawE7Divider(Graphics graphics, Rectangle bounds, float scale)
+    internal static void DrawCard(Control control, Graphics graphics, Color fill, Color border, int radius)
     {
-        if (bounds.Width < 2 || bounds.Height < 2) return;
+        var bounds = control.ClientRectangle;
+        if (bounds.Width < 3 || bounds.Height < 3) return;
+        var parent = control.Parent;
+        while (parent != null && parent.BackColor.A == 0) parent = parent.Parent;
+        graphics.Clear(parent?.BackColor ?? Background);
         graphics.SmoothingMode = SmoothingMode.AntiAlias;
-        var y = bounds.Top + bounds.Height / 2F;
-        using var brush = new LinearGradientBrush(bounds, Color.FromArgb(20, Gold), Gold, 0F);
-        brush.SetBlendTriangularShape(.5F);
-        using var pen = new Pen(brush, Math.Max(1, scale));
-        graphics.DrawLine(pen, bounds.Left, y, bounds.Right, y);
-        using var fill = new SolidBrush(Gold);
-        var radius = 3F * scale;
-        foreach (var x in new[] { bounds.Left + radius, bounds.Left + bounds.Width / 2F, bounds.Right - radius })
-            graphics.FillPolygon(fill, new PointF[] { new(x, y - radius), new(x + radius, y), new(x, y + radius), new(x - radius, y) });
+        bounds.Inflate(-1, -1);
+        using var path = RoundedRect(bounds, Math.Max(1, radius * control.DeviceDpi / 96));
+        using var brush = new SolidBrush(fill);
+        using var pen = new Pen(border);
+        graphics.FillPath(brush, path);
+        graphics.DrawPath(pen, path);
     }
 
     internal static Color StatColor(string name) => name switch
@@ -74,11 +64,20 @@ internal sealed class E7CardPanel : Panel
         ForeColor = E7Theme.Text;
     }
 
-    protected override void OnPaint(PaintEventArgs e)
+    protected override void OnPaintBackground(PaintEventArgs e)
+        => E7Theme.DrawCard(this, e.Graphics, BackColor, E7Theme.Border, 10);
+}
+
+internal sealed class E7BadgeLabel : Label
+{
+    internal E7BadgeLabel()
     {
-        base.OnPaint(e);
-        E7Theme.DrawFrame(e.Graphics, ClientRectangle, DeviceDpi / 96F);
+        DoubleBuffered = true;
+        ResizeRedraw = true;
     }
+
+    protected override void OnPaintBackground(PaintEventArgs e)
+        => E7Theme.DrawCard(this, e.Graphics, BackColor, BackColor, 6);
 }
 
 /// <summary>数据驱动的副属性行，保留可访问文本；不把模拟目标误绘为当前装备事实。</summary>
@@ -147,9 +146,9 @@ internal sealed class E7SubStatView : Control
                 Math.Max(1, rollRect.Left - Px(stat.IsConverted ? 42 : 24)), rect.Height);
             TextRenderer.DrawText(e.Graphics, stat.Name, Font, nameRect, E7Theme.Text, flags);
             using var pill = E7Theme.RoundedRect(rollRect, Px(5));
-            using var pillFill = new SolidBrush(Color.FromArgb(46, 43, 43));
+            using var pillFill = new SolidBrush(E7Theme.Selected);
             e.Graphics.FillPath(pillFill, pill);
-            TextRenderer.DrawText(e.Graphics, $"(+{stat.RollCount})", Font, rollRect, E7Theme.Gold, flags | TextFormatFlags.HorizontalCenter);
+            TextRenderer.DrawText(e.Graphics, $"(+{stat.RollCount})", Font, rollRect, E7Theme.AccentText, flags | TextFormatFlags.HorizontalCenter);
             TextRenderer.DrawText(e.Graphics, stat.Value, Font, valueRect, E7Theme.Text, flags | TextFormatFlags.Right);
             if (stat.IsConverted)
             {
@@ -171,7 +170,7 @@ internal sealed class E7LevelBadge : Control
     {
         SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint
             | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
-        ForeColor = E7Theme.Amber;
+        ForeColor = E7Theme.AccentText;
         AccessibleName = "装备等级";
         TabStop = false;
     }
@@ -180,15 +179,7 @@ internal sealed class E7LevelBadge : Control
     {
         base.OnPaint(e);
         e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
-        var w = Width - 2;
-        var h = Height - 2;
-        var cut = Math.Min(w, h) / 4;
-        Point[] points = [new(cut, 1), new(w - cut, 1), new(w, cut), new(w, h - cut),
-            new(w - cut, h), new(cut, h), new(1, h - cut), new(1, cut)];
-        using var fill = new SolidBrush(E7Theme.Raised);
-        using var pen = new Pen(E7Theme.Gold, Math.Max(1, DeviceDpi / 96F));
-        e.Graphics.FillPolygon(fill, points);
-        e.Graphics.DrawPolygon(pen, points);
+        E7Theme.DrawCard(this, e.Graphics, E7Theme.Selected, E7Theme.Selected, 6);
         TextRenderer.DrawText(e.Graphics, Text, Font, ClientRectangle, ForeColor,
             TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
     }

@@ -1,3 +1,4 @@
+using System.Net;
 using System.Net.Http.Headers;
 using System.Text.Json;
 
@@ -12,22 +13,30 @@ internal sealed record GitHubReleaseInfo(
 /// <summary>从 GitHub Releases 查询最新稳定版，并选择 Windows x64 发布包。</summary>
 internal static class GitHubUpdateService
 {
-    public const string RepositoryUrl = "https://github.com/Mooooooon/TiezhuToolboxPRO";
-    private const string LatestReleaseApiUrl = "https://api.github.com/repos/Mooooooon/TiezhuToolboxPRO/releases/latest";
+    private const string Repository = "hsj1992/TiezhuToolboxPRO";
+    public const string RepositoryUrl = "https://github.com/" + Repository;
+    internal const string LatestReleaseApiUrl = "https://api.github.com/repos/" + Repository + "/releases/latest";
 
     public static Version CurrentVersion => NormalizeVersion(
         typeof(GitHubUpdateService).Assembly.GetName().Version ?? new Version(0, 0, 0, 0));
 
     public static string CurrentVersionText => $"v{CurrentVersion.Major}.{CurrentVersion.Minor}.{CurrentVersion.Build}";
 
-    public static async Task<GitHubReleaseInfo> GetLatestReleaseAsync(CancellationToken cancellationToken = default)
+    public static async Task<GitHubReleaseInfo?> GetLatestReleaseAsync(CancellationToken cancellationToken = default)
     {
         using var client = new HttpClient { Timeout = TimeSpan.FromSeconds(15) };
+        return await GetLatestReleaseAsync(client, cancellationToken);
+    }
+
+    internal static async Task<GitHubReleaseInfo?> GetLatestReleaseAsync(HttpClient client, CancellationToken cancellationToken = default)
+    {
         using var request = new HttpRequestMessage(HttpMethod.Get, LatestReleaseApiUrl);
         request.Headers.UserAgent.Add(new ProductInfoHeaderValue("TiezhuToolboxPRO", CurrentVersion.ToString(3)));
         request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/vnd.github+json"));
 
         using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
+        if (response.StatusCode == HttpStatusCode.NotFound)
+            return null;
         response.EnsureSuccessStatusCode();
         await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
         using var document = await JsonDocument.ParseAsync(stream, cancellationToken: cancellationToken);

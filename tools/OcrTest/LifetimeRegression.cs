@@ -43,9 +43,16 @@ internal static class LifetimeRegression
                     using var form = new MainForm();
                     form.Show();
                     AdbToolbarRegression.WaitForIdle(form);
+                    SynchronizationContext.SetSynchronizationContext(new WindowsFormsSynchronizationContext());
                     const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
-                    var evaluate = typeof(MainForm).GetMethod("GetConversionSimulation", flags)!;
-                    ConversionSimulation Evaluate() => (ConversionSimulation)evaluate.Invoke(form, [expected])!;
+                    var evaluate = typeof(MainForm).GetMethod("ShowEquipmentInfo", flags)!;
+                    ConversionSimulation Evaluate()
+                    {
+                        evaluate.Invoke(form, [expected]);
+                        EquipmentEvaluationRegression.WaitForIdle(form);
+                        return ((EquipmentPresentation)typeof(MainForm).GetField("_equipmentPresentation", flags)!
+                            .GetValue(form)!).Evaluation.Conversion;
+                    }
                     var cached = Evaluate();
                     if (!ReferenceEquals(cached, Evaluate()))
                         throw new InvalidOperationException("相同装备和设置未复用转换模拟");

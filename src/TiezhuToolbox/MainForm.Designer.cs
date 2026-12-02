@@ -51,8 +51,7 @@ partial class MainForm
     private FlowLayoutPanel heroesHeader;
     private Label lblHeroesTitle;
     private Label lblHeroesHint;
-    private FlowLayoutPanel flowHeroes;
-    private Label lblHeroesEmpty;
+    private E7RecommendationList flowHeroes;
     private Panel pnlScreenshot;
     private Panel shotBorder;
     private Panel shotHeader;
@@ -95,7 +94,7 @@ partial class MainForm
         this.btnToggleShot = new AntdUI.Button();
         this.btnCaptureRecognize = new AntdUI.Button();
         this.mainTable = new TableLayoutPanel();
-        this.equipCard = new Panel();
+        this.equipCard = new E7CardPanel();
         this.equipTable = new TableLayoutPanel();
         this.lblEquipmentTitle = new Label();
         this.lblMeta = new Label();
@@ -108,7 +107,7 @@ partial class MainForm
         this.listSubStats = new TextBox();
         this.lblSet = new Label();
         this.advicePanel = new FlowLayoutPanel();
-        this.lblAdviceBadge = new Label();
+        this.lblAdviceBadge = new E7BadgeLabel();
         this.lblAdviceDetail = new Label();
         this.thresholdPanel = new FlowLayoutPanel();
         this.lblThresholdGroup = new Label();
@@ -128,12 +127,11 @@ partial class MainForm
         this.lblIntervalUnit = new Label();
         this.settingsDivider = new Panel();
         this.continuousRecognitionTimer = new System.Windows.Forms.Timer(this.components);
-        this.heroesPanel = new Panel();
+        this.heroesPanel = new E7CardPanel();
         this.heroesHeader = new FlowLayoutPanel();
         this.lblHeroesTitle = new Label();
         this.lblHeroesHint = new Label();
-        this.flowHeroes = new FlowLayoutPanel();
-        this.lblHeroesEmpty = new Label();
+        this.flowHeroes = new E7RecommendationList();
         this.pnlScreenshot = new Panel();
         this.shotBorder = new Panel();
         this.shotHeader = new Panel();
@@ -162,7 +160,7 @@ partial class MainForm
         //
         // topPanel
         //
-        this.topPanel.BackColor = Color.White;
+        this.topPanel.BackColor = E7Theme.Surface;
         this.topPanel.Controls.Add(this.comboDevices);
         this.topPanel.Controls.Add(this.txtAddress);
         this.topPanel.Controls.Add(this.btnConnect);
@@ -179,7 +177,7 @@ partial class MainForm
         //
         // topBorder
         //
-        this.topBorder.BackColor = Color.FromArgb(232, 234, 237);
+        this.topBorder.BackColor = E7Theme.Border;
         this.topBorder.Dock = DockStyle.Bottom;
         this.topBorder.Location = new Point(0, 63);
         this.topBorder.Name = "topBorder";
@@ -210,8 +208,8 @@ partial class MainForm
         //
         this.btnConnect.Anchor = AnchorStyles.Top | AnchorStyles.Right;
         this.btnConnect.BorderWidth = 1F;
-        this.btnConnect.DefaultBack = Color.White;
-        this.btnConnect.DefaultBorderColor = Color.FromArgb(218, 220, 224);
+        this.btnConnect.DefaultBack = E7Theme.Surface;
+        this.btnConnect.DefaultBorderColor = E7Theme.Border;
         this.btnConnect.Location = new Point(524, 15);
         this.btnConnect.Name = "btnConnect";
         this.btnConnect.Radius = 6;
@@ -224,8 +222,8 @@ partial class MainForm
         //
         this.btnRefresh.Anchor = AnchorStyles.Top | AnchorStyles.Right;
         this.btnRefresh.BorderWidth = 1F;
-        this.btnRefresh.DefaultBack = Color.White;
-        this.btnRefresh.DefaultBorderColor = Color.FromArgb(218, 220, 224);
+        this.btnRefresh.DefaultBack = E7Theme.Surface;
+        this.btnRefresh.DefaultBorderColor = E7Theme.Border;
         this.btnRefresh.Location = new Point(608, 15);
         this.btnRefresh.Name = "btnRefresh";
         this.btnRefresh.Radius = 6;
@@ -238,8 +236,8 @@ partial class MainForm
         //
         this.btnOpenFolder.Anchor = AnchorStyles.Top | AnchorStyles.Right;
         this.btnOpenFolder.BorderWidth = 1F;
-        this.btnOpenFolder.DefaultBack = Color.White;
-        this.btnOpenFolder.DefaultBorderColor = Color.FromArgb(218, 220, 224);
+        this.btnOpenFolder.DefaultBack = E7Theme.Surface;
+        this.btnOpenFolder.DefaultBorderColor = E7Theme.Border;
         this.btnOpenFolder.Location = new Point(692, 15);
         this.btnOpenFolder.Name = "btnOpenFolder";
         this.btnOpenFolder.Radius = 6;
@@ -252,8 +250,8 @@ partial class MainForm
         //
         this.btnToggleShot.Anchor = AnchorStyles.Top | AnchorStyles.Right;
         this.btnToggleShot.BorderWidth = 1F;
-        this.btnToggleShot.DefaultBack = Color.White;
-        this.btnToggleShot.DefaultBorderColor = Color.FromArgb(218, 220, 224);
+        this.btnToggleShot.DefaultBack = E7Theme.Surface;
+        this.btnToggleShot.DefaultBorderColor = E7Theme.Border;
         this.btnToggleShot.Location = new Point(776, 15);
         this.btnToggleShot.Name = "btnToggleShot";
         this.btnToggleShot.Radius = 6;
@@ -277,7 +275,7 @@ partial class MainForm
         //
         // mainTable
         //
-        this.mainTable.BackColor = Color.FromArgb(245, 246, 248);
+        this.mainTable.BackColor = E7Theme.Background;
         this.mainTable.ColumnCount = 2;
         this.mainTable.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 372F));
         this.mainTable.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
@@ -293,7 +291,7 @@ partial class MainForm
         //
         // equipCard
         //
-        this.equipCard.BackColor = Color.White;
+        this.equipCard.BackColor = E7Theme.Surface;
         this.equipCard.Controls.Add(this.equipTable);
         this.equipCard.Dock = DockStyle.Fill;
         this.equipCard.Location = new Point(12, 12);
@@ -340,7 +338,7 @@ partial class MainForm
         //
         this.lblEquipmentTitle.AutoSize = true;
         this.lblEquipmentTitle.Font = new Font("Microsoft YaHei UI", 15F, FontStyle.Bold);
-        this.lblEquipmentTitle.ForeColor = Color.FromArgb(32, 33, 36);
+        this.lblEquipmentTitle.ForeColor = E7Theme.Text;
         this.lblEquipmentTitle.Location = new Point(0, 0);
         this.lblEquipmentTitle.Margin = new Padding(0, 0, 0, 2);
         this.lblEquipmentTitle.Name = "lblEquipmentTitle";
@@ -350,7 +348,7 @@ partial class MainForm
         // lblMeta
         //
         this.lblMeta.AutoSize = true;
-        this.lblMeta.ForeColor = Color.FromArgb(95, 99, 104);
+        this.lblMeta.ForeColor = E7Theme.Muted;
         this.lblMeta.Location = new Point(0, 30);
         this.lblMeta.Margin = new Padding(0);
         this.lblMeta.Name = "lblMeta";
@@ -373,7 +371,7 @@ partial class MainForm
         //
         this.lblScoreValue.Dock = DockStyle.Fill;
         this.lblScoreValue.Font = new Font("Microsoft YaHei UI", 24F, FontStyle.Bold);
-        this.lblScoreValue.ForeColor = Color.FromArgb(26, 115, 232);
+        this.lblScoreValue.ForeColor = E7Theme.AccentText;
         this.lblScoreValue.Location = new Point(0, 21);
         this.lblScoreValue.Name = "lblScoreValue";
         this.lblScoreValue.Size = new Size(318, 53);
@@ -385,7 +383,7 @@ partial class MainForm
         //
         this.lblScoreCaption.Dock = DockStyle.Top;
         this.lblScoreCaption.Font = new Font("Microsoft YaHei UI", 10F);
-        this.lblScoreCaption.ForeColor = Color.FromArgb(95, 99, 104);
+        this.lblScoreCaption.ForeColor = E7Theme.Muted;
         this.lblScoreCaption.Location = new Point(0, 0);
         this.lblScoreCaption.Name = "lblScoreCaption";
         this.lblScoreCaption.Size = new Size(318, 21);
@@ -396,7 +394,7 @@ partial class MainForm
         //
         this.lblScoreHelp.Cursor = Cursors.Help;
         this.lblScoreHelp.AccessibleName = "查看装备分数计算规则";
-        this.lblScoreHelp.ForeColor = Color.FromArgb(95, 99, 104);
+        this.lblScoreHelp.ForeColor = E7Theme.Muted;
         this.lblScoreHelp.Location = new Point(67, 2);
         this.lblScoreHelp.Name = "lblScoreHelp";
         this.lblScoreHelp.Size = new Size(17, 17);
@@ -409,7 +407,7 @@ partial class MainForm
         //
         this.lblMainStat.AutoSize = true;
         this.lblMainStat.Font = new Font("Microsoft YaHei UI", 10.5F);
-        this.lblMainStat.ForeColor = Color.FromArgb(32, 33, 36);
+        this.lblMainStat.ForeColor = E7Theme.Text;
         this.lblMainStat.Location = new Point(0, 151);
         this.lblMainStat.Margin = new Padding(0, 10, 0, 0);
         this.lblMainStat.Name = "lblMainStat";
@@ -420,7 +418,7 @@ partial class MainForm
         //
         this.lblSubStatsTitle.AutoSize = true;
         this.lblSubStatsTitle.Font = new Font("Microsoft YaHei UI", 10.5F, FontStyle.Bold);
-        this.lblSubStatsTitle.ForeColor = Color.FromArgb(32, 33, 36);
+        this.lblSubStatsTitle.ForeColor = E7Theme.Text;
         this.lblSubStatsTitle.Location = new Point(0, 183);
         this.lblSubStatsTitle.Margin = new Padding(0, 12, 0, 4);
         this.lblSubStatsTitle.Name = "lblSubStatsTitle";
@@ -429,11 +427,11 @@ partial class MainForm
         //
         // listSubStats
         //
-        this.listSubStats.BackColor = Color.White;
+        this.listSubStats.BackColor = E7Theme.Surface;
         this.listSubStats.BorderStyle = BorderStyle.None;
         this.listSubStats.Dock = DockStyle.Fill;
         this.listSubStats.Font = new Font("Microsoft YaHei UI", 10.5F);
-        this.listSubStats.ForeColor = Color.FromArgb(32, 33, 36);
+        this.listSubStats.ForeColor = E7Theme.Text;
         this.listSubStats.Multiline = true;
         this.listSubStats.ReadOnly = true;
         this.listSubStats.ScrollBars = ScrollBars.None;
@@ -447,7 +445,7 @@ partial class MainForm
         //
         this.lblSet.AutoSize = true;
         this.lblSet.Font = new Font("Microsoft YaHei UI", 10.5F);
-        this.lblSet.ForeColor = Color.FromArgb(32, 33, 36);
+        this.lblSet.ForeColor = E7Theme.Text;
         this.lblSet.Location = new Point(0, 461);
         this.lblSet.Margin = new Padding(0, 12, 0, 0);
         this.lblSet.Name = "lblSet";
@@ -471,9 +469,9 @@ partial class MainForm
         // lblAdviceBadge
         //
         this.lblAdviceBadge.AutoSize = true;
-        this.lblAdviceBadge.BackColor = Color.FromArgb(95, 99, 104);
+        this.lblAdviceBadge.BackColor = E7Theme.Muted;
         this.lblAdviceBadge.Font = new Font("Microsoft YaHei UI", 10.5F, FontStyle.Bold);
-        this.lblAdviceBadge.ForeColor = Color.White;
+        this.lblAdviceBadge.ForeColor = E7Theme.Text;
         this.lblAdviceBadge.Location = new Point(0, 0);
         this.lblAdviceBadge.Margin = new Padding(0);
         this.lblAdviceBadge.Name = "lblAdviceBadge";
@@ -484,7 +482,7 @@ partial class MainForm
         // lblAdviceDetail
         //
         this.lblAdviceDetail.AutoSize = true;
-        this.lblAdviceDetail.ForeColor = Color.FromArgb(95, 99, 104);
+        this.lblAdviceDetail.ForeColor = E7Theme.Muted;
         this.lblAdviceDetail.Location = new Point(0, 26);
         this.lblAdviceDetail.Margin = new Padding(0, 4, 0, 0);
         this.lblAdviceDetail.Name = "lblAdviceDetail";
@@ -493,7 +491,7 @@ partial class MainForm
         //
         // settingsDivider
         //
-        this.settingsDivider.BackColor = Color.FromArgb(232, 234, 237);
+        this.settingsDivider.BackColor = E7Theme.Border;
         this.settingsDivider.Dock = DockStyle.Top;
         this.settingsDivider.Location = new Point(0, 482);
         this.settingsDivider.Margin = new Padding(0, 10, 0, 0);
@@ -521,7 +519,7 @@ partial class MainForm
         //
         // lblThresholdGroup
         //
-        this.lblThresholdGroup.ForeColor = Color.FromArgb(95, 99, 104);
+        this.lblThresholdGroup.ForeColor = E7Theme.Muted;
         this.lblThresholdGroup.Location = new Point(0, 0);
         this.lblThresholdGroup.Margin = new Padding(0, 0, 6, 0);
         this.lblThresholdGroup.Name = "lblThresholdGroup";
@@ -533,7 +531,7 @@ partial class MainForm
         //
         // lblThLeft
         //
-        this.lblThLeft.ForeColor = Color.FromArgb(95, 99, 104);
+        this.lblThLeft.ForeColor = E7Theme.Muted;
         this.lblThLeft.Location = new Point(40, 0);
         this.lblThLeft.Margin = new Padding(0, 0, 6, 0);
         this.lblThLeft.Name = "lblThLeft";
@@ -559,7 +557,7 @@ partial class MainForm
         //
         // lblThRight
         //
-        this.lblThRight.ForeColor = Color.FromArgb(95, 99, 104);
+        this.lblThRight.ForeColor = E7Theme.Muted;
         this.lblThRight.Location = new Point(158, 0);
         this.lblThRight.Margin = new Padding(0, 0, 6, 0);
         this.lblThRight.Name = "lblThRight";
@@ -585,7 +583,7 @@ partial class MainForm
         //
         // lblTh88
         //
-        this.lblTh88.ForeColor = Color.FromArgb(95, 99, 104);
+        this.lblTh88.ForeColor = E7Theme.Muted;
         this.lblTh88.Location = new Point(276, 0);
         this.lblTh88.Margin = new Padding(12, 0, 6, 0);
         this.lblTh88.Name = "lblTh88";
@@ -629,7 +627,7 @@ partial class MainForm
         //
         // lblRecognitionGroup
         //
-        this.lblRecognitionGroup.ForeColor = Color.FromArgb(95, 99, 104);
+        this.lblRecognitionGroup.ForeColor = E7Theme.Muted;
         this.lblRecognitionGroup.Location = new Point(0, 0);
         this.lblRecognitionGroup.Margin = new Padding(0, 0, 6, 0);
         this.lblRecognitionGroup.Name = "lblRecognitionGroup";
@@ -640,7 +638,7 @@ partial class MainForm
         //
         // lblRecognitionHotKey
         //
-        this.lblRecognitionHotKey.ForeColor = Color.FromArgb(95, 99, 104);
+        this.lblRecognitionHotKey.ForeColor = E7Theme.Muted;
         this.lblRecognitionHotKey.Location = new Point(40, 0);
         this.lblRecognitionHotKey.Margin = new Padding(0, 0, 6, 0);
         this.lblRecognitionHotKey.Name = "lblRecognitionHotKey";
@@ -676,7 +674,7 @@ partial class MainForm
         //
         // lblRecognitionInterval
         //
-        this.lblRecognitionInterval.ForeColor = Color.FromArgb(95, 99, 104);
+        this.lblRecognitionInterval.ForeColor = E7Theme.Muted;
         this.lblRecognitionInterval.Location = new Point(214, 0);
         this.lblRecognitionInterval.Margin = new Padding(0, 0, 4, 0);
         this.lblRecognitionInterval.Name = "lblRecognitionInterval";
@@ -697,13 +695,13 @@ partial class MainForm
         this.numRecognitionInterval.Radius = 6;
         this.numRecognitionInterval.Size = new Size(42, 26);
         this.numRecognitionInterval.TabIndex = 5;
-        this.numRecognitionInterval.Value = new decimal(new int[] { 1, 0, 0, 65536 });
+        this.numRecognitionInterval.Value = new decimal(new int[] { 4, 0, 0, 65536 });
         this.numRecognitionInterval.ValueChanged += new AntdUI.DecimalEventHandler(this.numRecognitionInterval_ValueChanged);
-        this.toolTip.SetToolTip(this.numRecognitionInterval, "两轮识别的最短间隔；实际速度受截图和 OCR 耗时限制");
+        this.toolTip.SetToolTip(this.numRecognitionInterval, "上一轮结束后，到下一轮开始的最短间隔；实际速度还受截图和 OCR 耗时影响");
         //
         // lblIntervalUnit
         //
-        this.lblIntervalUnit.ForeColor = Color.FromArgb(95, 99, 104);
+        this.lblIntervalUnit.ForeColor = E7Theme.Muted;
         this.lblIntervalUnit.Location = new Point(298, 0);
         this.lblIntervalUnit.Margin = new Padding(0);
         this.lblIntervalUnit.Name = "lblIntervalUnit";
@@ -714,12 +712,12 @@ partial class MainForm
         //
         // continuousRecognitionTimer
         //
-        this.continuousRecognitionTimer.Interval = 100;
+        this.continuousRecognitionTimer.Interval = 400;
         this.continuousRecognitionTimer.Tick += new EventHandler(this.continuousRecognitionTimer_Tick);
         //
         // heroesPanel
         //
-        this.heroesPanel.BackColor = Color.White;
+        this.heroesPanel.BackColor = E7Theme.Surface;
         this.heroesPanel.Controls.Add(this.flowHeroes);
         this.heroesPanel.Controls.Add(this.heroesHeader);
         this.heroesPanel.Dock = DockStyle.Fill;
@@ -747,7 +745,7 @@ partial class MainForm
         //
         this.lblHeroesTitle.AutoSize = true;
         this.lblHeroesTitle.Font = new Font("Microsoft YaHei UI", 12F, FontStyle.Bold);
-        this.lblHeroesTitle.ForeColor = Color.FromArgb(32, 33, 36);
+        this.lblHeroesTitle.ForeColor = E7Theme.Text;
         this.lblHeroesTitle.Location = new Point(0, 4);
         this.lblHeroesTitle.Margin = new Padding(0, 4, 8, 0);
         this.lblHeroesTitle.Name = "lblHeroesTitle";
@@ -757,7 +755,7 @@ partial class MainForm
         // lblHeroesHint
         //
         this.lblHeroesHint.AutoSize = true;
-        this.lblHeroesHint.ForeColor = Color.FromArgb(95, 99, 104);
+        this.lblHeroesHint.ForeColor = E7Theme.Muted;
         this.lblHeroesHint.Location = new Point(86, 9);
         this.lblHeroesHint.Margin = new Padding(0, 9, 0, 0);
         this.lblHeroesHint.Name = "lblHeroesHint";
@@ -766,31 +764,17 @@ partial class MainForm
         //
         // flowHeroes
         //
-        this.flowHeroes.AutoScroll = true;
-        this.flowHeroes.BackColor = Color.White;
-        this.flowHeroes.Controls.Add(this.lblHeroesEmpty);
+        this.flowHeroes.BackColor = E7Theme.Surface;
         this.flowHeroes.Dock = DockStyle.Fill;
-        this.flowHeroes.FlowDirection = FlowDirection.LeftToRight;
         this.flowHeroes.Location = new Point(18, 46);
         this.flowHeroes.Name = "flowHeroes";
         this.flowHeroes.Padding = new Padding(0, 8, 0, 0);
         this.flowHeroes.Size = new Size(574, 472);
         this.flowHeroes.TabIndex = 1;
-        this.flowHeroes.WrapContents = true;
-        //
-        // lblHeroesEmpty
-        //
-        this.lblHeroesEmpty.AutoSize = true;
-        this.lblHeroesEmpty.ForeColor = Color.FromArgb(95, 99, 104);
-        this.lblHeroesEmpty.Location = new Point(2, 8);
-        this.lblHeroesEmpty.Margin = new Padding(2, 0, 0, 0);
-        this.lblHeroesEmpty.Name = "lblHeroesEmpty";
-        this.lblHeroesEmpty.TabIndex = 0;
-        this.lblHeroesEmpty.Text = "识别装备后，这里会显示推荐角色";
         //
         // pnlScreenshot
         //
-        this.pnlScreenshot.BackColor = Color.White;
+        this.pnlScreenshot.BackColor = E7Theme.Surface;
         this.pnlScreenshot.Controls.Add(this.pictureBox);
         this.pnlScreenshot.Controls.Add(this.shotHeader);
         this.pnlScreenshot.Controls.Add(this.shotBorder);
@@ -803,7 +787,7 @@ partial class MainForm
         //
         // shotBorder
         //
-        this.shotBorder.BackColor = Color.FromArgb(232, 234, 237);
+        this.shotBorder.BackColor = E7Theme.Border;
         this.shotBorder.Dock = DockStyle.Top;
         this.shotBorder.Location = new Point(0, 0);
         this.shotBorder.Name = "shotBorder";
@@ -812,7 +796,7 @@ partial class MainForm
         //
         // shotHeader
         //
-        this.shotHeader.BackColor = Color.White;
+        this.shotHeader.BackColor = E7Theme.Surface;
         this.shotHeader.Controls.Add(this.lblShotTitle);
         this.shotHeader.Controls.Add(this.btnCollapseShot);
         this.shotHeader.Dock = DockStyle.Top;
@@ -825,7 +809,7 @@ partial class MainForm
         //
         this.lblShotTitle.AutoSize = true;
         this.lblShotTitle.Font = new Font("Microsoft YaHei UI", 9.75F, FontStyle.Bold);
-        this.lblShotTitle.ForeColor = Color.FromArgb(32, 33, 36);
+        this.lblShotTitle.ForeColor = E7Theme.Text;
         this.lblShotTitle.Location = new Point(16, 9);
         this.lblShotTitle.Name = "lblShotTitle";
         this.lblShotTitle.TabIndex = 0;
@@ -835,8 +819,8 @@ partial class MainForm
         //
         this.btnCollapseShot.Anchor = AnchorStyles.Top | AnchorStyles.Right;
         this.btnCollapseShot.BorderWidth = 1F;
-        this.btnCollapseShot.DefaultBack = Color.White;
-        this.btnCollapseShot.DefaultBorderColor = Color.FromArgb(218, 220, 224);
+        this.btnCollapseShot.DefaultBack = E7Theme.Surface;
+        this.btnCollapseShot.DefaultBorderColor = E7Theme.Border;
         this.btnCollapseShot.Location = new Point(916, 6);
         this.btnCollapseShot.Name = "btnCollapseShot";
         this.btnCollapseShot.Radius = 6;
@@ -847,7 +831,7 @@ partial class MainForm
         //
         // pictureBox
         //
-        this.pictureBox.BackColor = Color.FromArgb(32, 33, 36);
+        this.pictureBox.BackColor = E7Theme.Raised;
         this.pictureBox.Dock = DockStyle.Fill;
         this.pictureBox.Location = new Point(0, 37);
         this.pictureBox.Name = "pictureBox";
@@ -879,7 +863,7 @@ partial class MainForm
         // 导致控件边界仍停留在设计尺寸。
         this.AutoScaleDimensions = new SizeF(96F, 96F);
         this.AutoScaleMode = AutoScaleMode.Dpi;
-        this.BackColor = Color.FromArgb(245, 246, 248);
+        this.BackColor = E7Theme.Background;
         this.ClientSize = new Size(1000, 640);
         this.Controls.Add(this.mainTable);
         this.Controls.Add(this.pnlScreenshot);

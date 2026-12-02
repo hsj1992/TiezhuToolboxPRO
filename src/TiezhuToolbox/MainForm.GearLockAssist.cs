@@ -32,7 +32,7 @@ public partial class MainForm
     {
         if (_btnGearUnlockAssist == null)
             return;
-        var canStart = reportReady && !_gearLockAssistRunning && !IsAutomationRunning && !_isAdbBusy;
+        var canStart = reportReady && !_gearLockAssistRunning && !IsAutoEnhancing && !_isAdbBusy;
         _btnGearUnlockAssist.Enabled = canStart;
         _btnGearLockAssist.Enabled = canStart;
         _btnGearLockAssistStop.Enabled = _gearLockAssistRunning;
@@ -44,7 +44,7 @@ public partial class MainForm
     /// </summary>
     private async Task StartGearLockAssistAsync(GearLockAssistAction action)
     {
-        if (_gearLockAssistRunning || _shutdownRequested || IsAutomationRunning || _isAdbBusy || _isRecognizing)
+        if (_gearLockAssistRunning || _shutdownRequested || IsAutoEnhancing || _isAdbBusy || _isRecognizing)
             return;
         if (_gearAnalysisResult == null)
         {

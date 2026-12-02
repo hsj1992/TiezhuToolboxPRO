@@ -46,7 +46,7 @@ public partial class MainForm
         host.RowStyles.Add(new RowStyle(SizeType.Absolute, 100));
         host.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
 
-        var controlCard = new Panel
+        var controlCard = new E7CardPanel
         {
             Dock = DockStyle.Fill,
             BackColor = E7Theme.Surface,
@@ -137,7 +137,7 @@ public partial class MainForm
             title, hint, warning, _lblAutoDevice, _btnAutoStart, _btnAutoStop,
         });
 
-        var logCard = new Panel
+        var logCard = new E7CardPanel
         {
             Dock = DockStyle.Fill,
             BackColor = E7Theme.Surface,
@@ -164,7 +164,6 @@ public partial class MainForm
         UpdateStatusBadge(_autoStatusBadge, _lblAutoState, "未开始", AutomationBadgeState.Idle);
         _lblAutoStats = new Label
         {
-            Text = "已处理 0 · 强化装备 0 · 出售 0 · 分解 0",
             ForeColor = E7Theme.Muted,
             Anchor = AnchorStyles.Top | AnchorStyles.Right,
             Location = new Point(620, 0),
@@ -180,8 +179,8 @@ public partial class MainForm
             Radius = 6,
             BorderWidth = 1,
             DefaultBack = E7Theme.Raised,
-            DefaultBorderColor = Color.FromArgb(70, E7Theme.Gold),
-            ForeColor = E7Theme.Gold,
+            DefaultBorderColor = E7Theme.InputBorder,
+            ForeColor = E7Theme.AccentText,
         };
         _btnAutoClearLog.Click += (_, _) => _autoLog.Clear();
         logHeader.Resize += (_, _) =>
@@ -197,7 +196,7 @@ public partial class MainForm
         {
             Dock = DockStyle.Fill,
             ReadOnly = true,
-            BackColor = Color.FromArgb(9, 14, 24),
+            BackColor = E7Theme.Raised,
             ForeColor = E7Theme.Muted,
             BorderStyle = BorderStyle.None,
             Font = new Font("Consolas", 9.5F),
@@ -209,10 +208,10 @@ public partial class MainForm
         logCard.Controls.Add(logHeader);
 
         var metricGrid = CreateMetricGrid(4);
-        _cardProcessed = new MetricCard("总处理量", Color.FromArgb(59, 130, 246));
-        _cardEnhanced = new MetricCard("强化保留", Color.FromArgb(82, 196, 26));
-        _cardSold = new MetricCard("自动出售", Color.FromArgb(250, 140, 22));
-        _cardExtracted = new MetricCard("自动分解", Color.FromArgb(168, 85, 247)) { Margin = Padding.Empty };
+        _cardProcessed = new MetricCard("总处理量", E7Theme.AccentText);
+        _cardEnhanced = new MetricCard("已强化装备", E7Theme.Green);
+        _cardSold = new MetricCard("自动出售", E7Theme.Amber);
+        _cardExtracted = new MetricCard("自动分解", E7Theme.Purple) { Margin = Padding.Empty };
         metricGrid.Controls.Add(_cardProcessed, 0, 0);
         metricGrid.Controls.Add(_cardEnhanced, 1, 0);
         metricGrid.Controls.Add(_cardSold, 2, 0);
@@ -231,7 +230,7 @@ public partial class MainForm
         if (_shutdownRequested)
             return;
         using var operation = TrackOperation();
-        if (IsAutomationRunning || _isAdbBusy)
+        if (IsAutoEnhancing || _isAdbBusy)
             return;
 
         var deviceIndex = comboDevices.SelectedIndex;
@@ -262,7 +261,6 @@ public partial class MainForm
         _autoEnhanceCancellation = new CancellationTokenSource();
         var cancellationToken = _autoEnhanceCancellation.Token;
         _btnAutoStart.Enabled = false;
-        _btnStarForgeStart.Enabled = false;
         _btnAutoStop.Enabled = true;
         _numAutoMaxEquipment.Enabled = false;
         _comboAutoDisposalMethod.Enabled = false;
@@ -279,20 +277,6 @@ public partial class MainForm
         SetAutomationCardsActive(true);
         ApplyRecognitionAvailability(showHotKeySuccess: false);
 
-        var options = AutoEnhancementOptions.CreateDefault(
-            (int)_numAutoMaxEquipment.Value,
-            (double)numLeftThreshold.Value,
-            (double)numRightThreshold.Value,
-            (double)numLevel88Threshold.Value,
-            (double)_numHeroMatchThreshold.Value,
-            disposalMethod,
-            _chkAutoStopOnValuableEquipment.Checked,
-            _chkHeroicOnlyGambleSpeed.Checked,
-            _chkSpeedSetRequiresSpeed.Checked,
-            _chkCriticalNecklaceMainStatRule.Checked,
-            _disabledDemandProfiles,
-            _chkSimulateConversionStone.Checked,
-            _chkConversionPreferProfileScore.Checked, (int)_numConversionStonePercent.Value);
         var progress = new Progress<AutoEnhancementProgress>(value =>
         {
             if (_shutdownRequested || IsDisposed || Disposing) return;
@@ -304,6 +288,13 @@ public partial class MainForm
 
         try
         {
+            var evaluation = CaptureEvaluationOptions();
+            var options = AutoEnhancementOptions.CreateDefault(
+                (int)_numAutoMaxEquipment.Value,
+                evaluation.LeftThreshold, evaluation.RightThreshold, evaluation.Level88Threshold,
+                disposalMethod: disposalMethod,
+                stopOnValuableEquipment: _chkAutoStopOnValuableEquipment.Checked)
+                with { EvaluationSnapshot = evaluation };
             runner = new AutoEnhancementRunner(device.Serial, templateDir, options, progress);
             var result = await runner.RunAsync(cancellationToken);
             UpdateAutoMetrics(result.Processed, result.Enhanced, result.Sold, result.Extracted);
@@ -338,7 +329,6 @@ public partial class MainForm
             {
                 SetAutomationCardsActive(false);
                 _btnAutoStart.Enabled = true;
-                _btnStarForgeStart.Enabled = true;
                 _btnAutoStop.Enabled = false;
                 _numAutoMaxEquipment.Enabled = true;
                 _comboAutoDisposalMethod.Enabled = true;
@@ -356,7 +346,7 @@ public partial class MainForm
             if (!_shutdownRequested && !IsDisposed && !Disposing)
             {
                 if (CompletionAlert.ResolveSoundPath() == null)
-                    AppendAutoLog(AutoEnhancementLogLevel.Warning, "未找到完成提示音 Assets/Sound/音效.mp3");
+                    AppendAutoLog(AutoEnhancementLogLevel.Warning, $"未找到完成提示音 Assets/Sound/{CompletionAlert.SoundFileName}");
                 CompletionAlert.Notify(this);
             }
         }
@@ -372,7 +362,7 @@ public partial class MainForm
         UpdateAutoMetrics(summary.Processed, summary.Enhanced, summary.Sold, summary.Extracted);
         AppendAutoLog(
             AutoEnhancementLogLevel.Success,
-            $"任务详情：共处理 {summary.Processed} 件装备，强化了 {summary.Enhanced} 件，" +
+            $"共处理 {summary.Processed} 件装备，已强化 {summary.Enhanced} 件（含后续淘汰），" +
             $"出售 {summary.Sold} 件，分解 {summary.Extracted} 件，值得重铸 {summary.ReforgeEquipment.Count} 件");
 
         if (summary.ReforgeEquipment.Count == 0)
@@ -394,9 +384,9 @@ public partial class MainForm
 
     private void UpdateAutoMetrics(int processed, int enhanced, int sold, int extracted)
     {
-        _lblAutoStats.Text = $"已处理 {processed} · 强化装备 {enhanced} · 出售 {sold} · 分解 {extracted}";
+        _lblAutoStats.Text = $"已处理 {processed} · 已强化 {enhanced} · 出售 {sold} · 分解 {extracted}";
         _cardProcessed?.SetValue(processed.ToString());
-        _cardEnhanced?.SetValue(enhanced.ToString());
+        _cardEnhanced?.SetValue(enhanced.ToString(), "每件只计一次，含后续淘汰");
         _cardSold?.SetValue(sold.ToString());
         _cardExtracted?.SetValue(extracted.ToString());
     }

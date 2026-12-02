@@ -12,7 +12,7 @@ public partial class MainForm
     private bool IsOverlayOpen => _overlay is { IsDisposed: false, Visible: true };
 
     private bool ShouldRegisterRecognitionHotKey()
-        => !_shutdownRequested && !IsAutomationRunning && (IsEquipmentTabActive || IsOverlayOpen);
+        => !_shutdownRequested && !IsAutoEnhancing && (IsEquipmentTabActive || IsOverlayOpen);
 
     private void ToggleCompactOverlay()
     {
@@ -110,10 +110,11 @@ public partial class MainForm
             return;
         }
 
-        var advice = EvaluateAdvice(_lastInfo);
         var action = _lastValidation is { AllowsAutomaticAction: false }
             ? "需复核"
-            : OverlayBrief.ActionText(advice, _lastInfo.EnhanceLevel);
+            : TryGetCurrentEquipmentPresentation(out var presentation)
+                ? OverlayBrief.ActionText(presentation.Evaluation.Advice, _lastInfo.EnhanceLevel)
+                : "评估正在更新";
         try
         {
             Clipboard.SetText(OverlayBrief.FormatGear(_lastInfo, action));
@@ -129,7 +130,7 @@ public partial class MainForm
     /// <summary>只点击当前画面上的未锁按钮。已经上锁或找不到按钮时不点击。</summary>
     private async Task LockCurrentEquipmentFromOverlayAsync()
     {
-        if (_shutdownRequested || _gearLockAssistRunning || IsAutomationRunning || _isRecognizing || _isAdbBusy)
+        if (_shutdownRequested || _gearLockAssistRunning || IsAutoEnhancing || _isRecognizing || _isAdbBusy)
         {
             UpdateStatus("正在识别或自动操作，稍后再上锁");
             return;
@@ -204,13 +205,12 @@ public partial class MainForm
             return;
         }
 
-        var options = CaptureEvaluationOptions();
-        var simulation = GetConversionSimulation(_lastInfo);
-        var advice = EvaluateAdvice(_lastInfo);
-        var selected = EquipmentEvaluationService.SelectEvaluatedInfo(_lastInfo, simulation, advice);
-        var hero = SetProfileMatcher.Match(
-                selected, 1, options.DisabledDemandProfiles, options.CriticalNecklaceMainStatRule,
-                ProgressionPolicy.For(options.ProgressionPreset).OffStatPenaltyScale)
+        if (!TryGetCurrentEquipmentPresentation(out var presentation))
+        {
+            UpdateStatus("装备评估正在更新，请稍后打开配装工坊");
+            return;
+        }
+        var hero = presentation.Selected.Recommendations.Take(1)
             .SelectMany(match => match.Heroes)
             .FirstOrDefault(item => item.Score > 0 && !string.IsNullOrWhiteSpace(item.Code));
         if (hero == null)
@@ -253,7 +253,7 @@ public partial class MainForm
 
     private async void OverlayTimer_Tick(object? sender, EventArgs e)
     {
-        if (_isRecognizing || _shutdownRequested || IsAutomationRunning || _gearLockAssistRunning || _isAdbBusy)
+        if (_isRecognizing || _shutdownRequested || IsAutoEnhancing || _gearLockAssistRunning || _isAdbBusy)
             return;
         await CaptureOverlayAsync(force: false);
     }
@@ -261,7 +261,7 @@ public partial class MainForm
     /// <summary>悬浮窗只截图识别当前画面，不解锁、不进入转换页、不点击返回。</summary>
     private async Task CaptureOverlayAsync(bool force)
     {
-        if (_shutdownRequested || _gearLockAssistRunning || IsAutomationRunning || _isRecognizing || _isAdbBusy)
+        if (_shutdownRequested || _gearLockAssistRunning || IsAutoEnhancing || _isRecognizing || _isAdbBusy)
             return;
         var deviceIndex = comboDevices.SelectedIndex;
         if (deviceIndex < 0 || deviceIndex >= _devices.Count)
@@ -272,20 +272,21 @@ public partial class MainForm
 
         using var operation = TrackOperation();
         _isRecognizing = true;
+        PauseRecognitionPolling();
         ScreenshotFrame? currentFrame = null;
         var cancellationToken = _shutdownCancellation.Token;
         try
         {
             var device = _devices[deviceIndex];
             currentFrame = await CaptureFrameAsync(device.Serial, cancellationToken);
-            if (!force && _continuousFrameGate.TryReuse(currentFrame.Mat, device.Serial, DateTime.UtcNow, out _))
+            var entryFingerprint = Modules.Ocr.ContinuousFrameGate.Fingerprint(currentFrame.Mat, out var entryPanel);
+            if (!force && _continuousFrameGate.TrySkip(currentFrame.Mat, device.Serial, DateTime.UtcNow,
+                    entryFingerprint, entryPanel))
             {
-                PublishOverlayStatus($"画面未变化 · {HotKeyLabel()}");
+                ReportUnchangedFrame(overlay: true);
                 return;
             }
 
-            var entryFingerprint = Modules.Ocr.ContinuousFrameGate.Fingerprint(currentFrame.Mat);
-            var entryPanel = Modules.Ocr.ImagePreprocessor.GetEquipmentPanelRect(currentFrame.Mat);
             var templateDir = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Assets", "Templates");
             _ocrEngine ??= new Modules.Ocr.OcrEngine(templateDir);
             var saveDebug = _ocrEngine.SaveDebugImages;
@@ -307,11 +308,14 @@ public partial class MainForm
                 return;
             }
 
+            var previousValidation = _lastValidation;
             _lastValidation = Modules.Ocr.EquipmentValidator.Validate(info);
             _continuousFrameGate.Commit(
                 entryFingerprint, entryPanel, currentFrame.Width, currentFrame.Height,
                 device.Serial, info, _lastValidation.AllowsAutomaticAction, DateTime.UtcNow);
-            var changed = _lastInfo == null || !_lastInfo.HasSameContent(info);
+            var changed = _lastInfo == null || !_lastInfo.HasSameContent(info)
+                || previousValidation?.Status != _lastValidation.Status
+                || previousValidation?.Summary != _lastValidation.Summary;
             if (changed || _lastValidation is { AllowsAutomaticAction: false })
             {
                 ShowEquipmentInfo(info);
@@ -333,7 +337,10 @@ public partial class MainForm
             currentFrame?.Dispose();
             _isRecognizing = false;
             if (!IsDisposed)
+            {
                 ApplyAdbControlAvailability();
+                ArmRecognitionTimers();
+            }
         }
     }
 
@@ -347,17 +354,21 @@ public partial class MainForm
             return;
         }
         var info = _lastInfo;
-        var options = CaptureEvaluationOptions();
-        var simulation = GetConversionSimulation(info);
-        var advice = EvaluateAdvice(info);
-        var actual = Modules.Ocr.EquipmentScoreCalculator.Calculate(info.SubStats);
+        if (!TryGetCurrentEquipmentPresentation(out var presentation))
+        {
+            _overlay.ShowWaiting(ProgressionPolicy.For(_settings.ProgressionPreset).DisplayName,
+                _equipmentEvaluationPending ? "正在更新装备评估…" : "等待重新评估");
+            return;
+        }
+        var simulation = presentation.Evaluation.Conversion;
+        var advice = presentation.Evaluation.Advice;
+        var actual = presentation.Evaluation.ActualScore;
         double? reforge = info.Level == 85
             ? simulation.Applied && !advice.UsesUnconvertedRoute
                 ? simulation.Score
                 : Modules.Ocr.EquipmentScoreCalculator.CalculateReforged(info.SubStats)
             : null;
-        var heroes = EquipmentEvaluationService.TopFittingHeroes(
-            EquipmentEvaluationService.SelectEvaluatedInfo(info, simulation, advice), options);
+        var heroes = presentation.OverlayHeroes;
         var primary = heroes.Count > 0 ? $"1  {heroes[0].Name} · {heroes[0].Detail}" : "1  —";
         var secondary = heroes.Count > 1 ? $"2  {heroes[1].Name} · {heroes[1].Detail}" : "2  —";
         var action = _lastValidation is { AllowsAutomaticAction: false }

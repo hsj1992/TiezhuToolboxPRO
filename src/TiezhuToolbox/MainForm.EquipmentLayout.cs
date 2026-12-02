@@ -15,19 +15,20 @@ public partial class MainForm
         mainTable.BackColor = E7Theme.Background;
         ApplyEquipmentTheme(equipCard);
         ApplyEquipmentTheme(heroesPanel);
-        equipCard.Paint += (_, e) => E7Theme.DrawFrame(e.Graphics, equipCard.ClientRectangle, DeviceDpi / 96F);
-        heroesPanel.Paint += (_, e) => E7Theme.DrawFrame(e.Graphics, heroesPanel.ClientRectangle, DeviceDpi / 96F);
-        lblScoreValue.ForeColor = E7Theme.Amber;
+        lblScoreValue.ForeColor = E7Theme.AccentText;
         equipCard.Padding = new Padding(ScalePixel(18), ScalePixel(10), ScalePixel(18), ScalePixel(10));
         scorePanel.Margin = new Padding(0, ScalePixel(3), 0, 0);
         lblMainStat.Margin = new Padding(0, ScalePixel(6), 0, 0);
         lblSubStatsTitle.Margin = new Padding(0, ScalePixel(6), 0, ScalePixel(4));
         lblScoreCaption.ForeColor = lblScoreHelp.ForeColor = E7Theme.Muted;
+        _demandRouteDescription.ForeColor = E7Theme.Muted;
         lblAdviceBadge.BackColor = E7Theme.Raised;
         lblAdviceBadge.ForeColor = E7Theme.Muted;
         _bailiScoreDescription.BackColor = E7Theme.Raised;
-        _bailiScoreDescription.ForeColor = E7Theme.Gold;
+        _bailiScoreDescription.ForeColor = E7Theme.AccentText;
         _bailiScoreDescription.Padding = new Padding(ScalePixel(8), ScalePixel(5), ScalePixel(8), ScalePixel(5));
+        _chkBailiPdfStandard.ForeColor = E7Theme.Text;
+        _chkBailiPdfStandard.BackColor = Color.Transparent;
 
         // 元信息探针继续同步，实际头部以等级盾牌和强化徽章呈现。
         equipTable.Controls.Remove(lblMeta);
@@ -43,15 +44,13 @@ public partial class MainForm
             Size = new Size(ScalePixel(42), ScalePixel(28)), Text = "—",
             Font = new Font(Font.FontFamily, 11F, FontStyle.Bold), Margin = new Padding(0, 0, ScalePixel(8), 0),
         };
-        _enhanceBadge = new Label
+        _enhanceBadge = new E7BadgeLabel
         {
-            AutoSize = true, Text = "+0", ForeColor = Color.White, BackColor = Color.FromArgb(220, 38, 38),
+            AutoSize = true, Text = "—", ForeColor = E7Theme.Amber, BackColor = E7Theme.WarningSurface,
             Font = new Font(Font.FontFamily, 10F, FontStyle.Bold),
             Padding = new Padding(ScalePixel(8), ScalePixel(3), ScalePixel(8), ScalePixel(3)),
             Margin = new Padding(0, ScalePixel(3), 0, 0),
         };
-        _enhanceBadge.SizeChanged += (_, _) => ApplyRoundedRegion(_enhanceBadge, ScalePixel(8));
-        ApplyRoundedRegion(_enhanceBadge, ScalePixel(8));
         header.Controls.Add(_levelBadge);
         header.Controls.Add(_enhanceBadge);
         _comboProgressionPresetEquip = new AntdUI.Select
@@ -61,7 +60,7 @@ public partial class MainForm
             Size = new Size(ScalePixel(108), ScalePixel(28)),
             Margin = new Padding(ScalePixel(10), ScalePixel(1), 0, 0),
             Radius = 6,
-            ColorScheme = AntdUI.TAMode.Dark,
+            ColorScheme = AntdUI.TAMode.Auto,
             BackColor = E7Theme.Raised,
             ForeColor = E7Theme.Text,
         };
@@ -76,10 +75,10 @@ public partial class MainForm
             Size = new Size(ScalePixel(78), ScalePixel(28)),
             Margin = new Padding(ScalePixel(8), ScalePixel(1), 0, 0),
             Radius = 6,
-            ColorScheme = AntdUI.TAMode.Dark,
+            ColorScheme = AntdUI.TAMode.Auto,
             DefaultBack = E7Theme.Raised,
             ForeColor = E7Theme.Text,
-            DefaultBorderColor = Color.FromArgb(72, 65, 51),
+            DefaultBorderColor = E7Theme.InputBorder,
         };
         _btnCompactOverlay.Click += (_, _) => ToggleCompactOverlay();
         toolTip.SetToolTip(_btnCompactOverlay, "无边框置顶小窗。只读刷新当前装备，不点击转换或解锁。");
@@ -142,13 +141,11 @@ public partial class MainForm
         advicePanel.Controls.Remove(lblAdviceDetail);
         lblAdviceDetail.Visible = false;
         lblAdviceDetail.Margin = new Padding(0, ScalePixel(6), 0, 0);
-        lblAdviceBadge.Resize += (_, _) => ApplyRoundedRegion(lblAdviceBadge, ScalePixel(7));
-        ApplyRoundedRegion(lblAdviceBadge, ScalePixel(7));
         var details = new LinkLabel
         {
             Text = "展开评分与转换说明", AutoSize = true,
-            LinkColor = E7Theme.Gold, ActiveLinkColor = E7Theme.Amber,
-            VisitedLinkColor = E7Theme.Gold, Margin = new Padding(0, ScalePixel(4), 0, 0),
+            LinkColor = E7Theme.AccentText, ActiveLinkColor = E7Theme.Amber,
+            VisitedLinkColor = E7Theme.AccentText, Margin = new Padding(0, ScalePixel(4), 0, 0),
         };
         details.LinkClicked += (_, _) =>
         {
@@ -157,7 +154,7 @@ public partial class MainForm
         };
         _conversionSummary = new Label
         {
-            AutoSize = true, ForeColor = E7Theme.Gold, Visible = false,
+            AutoSize = true, ForeColor = E7Theme.AccentText, Visible = false,
             Margin = new Padding(0, ScalePixel(6), 0, 0),
         };
         equipTable.Controls.Add(_conversionSummary, 0, 8);
@@ -177,11 +174,9 @@ public partial class MainForm
         equipTable.Controls.Add(_subStatView, 0, 6);
         lblSubStatsTitle.AutoSize = false;
         lblSubStatsTitle.Dock = DockStyle.Top;
-        lblSubStatsTitle.Height = ScalePixel(30);
+        lblSubStatsTitle.Height = ScalePixel(22);
         lblSubStatsTitle.TextAlign = ContentAlignment.TopLeft;
-        lblSubStatsTitle.ForeColor = E7Theme.Gold;
-        lblSubStatsTitle.Paint += (_, e) => E7Theme.DrawE7Divider(e.Graphics,
-            new Rectangle(0, lblSubStatsTitle.Height - ScalePixel(8), lblSubStatsTitle.Width, ScalePixel(8)), DeviceDpi / 96F);
+        lblSubStatsTitle.ForeColor = E7Theme.Muted;
         void FitEquipmentText()
         {
             var width = Math.Max(1, equipTable.ClientSize.Width);
@@ -213,14 +208,4 @@ public partial class MainForm
         foreach (Control child in control.Controls) ApplyEquipmentTheme(child);
     }
 
-    private static void ApplyRoundedRegion(Control control, int radius)
-    {
-        if (control.Width <= 0 || control.Height <= 0)
-            return;
-        using var path = GetRoundedRectPath(
-            new Rectangle(0, 0, control.Width - 1, control.Height - 1), radius);
-        var oldRegion = control.Region;
-        control.Region = new Region(path);
-        oldRegion?.Dispose();
-    }
 }

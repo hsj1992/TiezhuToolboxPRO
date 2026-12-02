@@ -6,6 +6,8 @@ public class HeroDataDocument
 {
     [JsonPropertyName("seasonCode")] public string SeasonCode { get; set; } = string.Empty;
     [JsonPropertyName("gradeCode")] public string GradeCode { get; set; } = "emperor";
+    /// <summary>采集时保留的最低配装率。英雄唯一一套更低的组合仍会留下。</summary>
+    [JsonPropertyName("rateThreshold")] public double RateThreshold { get; set; } = 5;
     [JsonPropertyName("updatedAt")] public string UpdatedAt { get; set; } = string.Empty;
     [JsonPropertyName("sets")] public List<HeroSetInfo> Sets { get; set; } = new();
     [JsonPropertyName("heroes")] public List<HeroInfo> Heroes { get; set; } = new();
@@ -27,6 +29,8 @@ public class HeroInfo
     [JsonPropertyName("job")] public string Job { get; set; } = string.Empty;
     [JsonPropertyName("grade")] public int Grade { get; set; }
     [JsonPropertyName("hasGradeData")] public bool HasGradeData { get; set; }
+    /// <summary>这名英雄实际采用的官方分段。从高到低遇到第一份有配装的分段。</summary>
+    [JsonPropertyName("sourceGrade")] public string SourceGrade { get; set; } = string.Empty;
     [JsonPropertyName("usefulStats")] public List<string> UsefulStats { get; set; } = new();
     [JsonPropertyName("setCombos")] public List<HeroSetCombo> SetCombos { get; set; } = new();
 }

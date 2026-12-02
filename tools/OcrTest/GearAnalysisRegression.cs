@@ -31,7 +31,7 @@ internal static class GearAnalysisRegression
         OptionsContentEquality();
         GearWorkbenchRegression.Run();
         var samplePath = args.FirstOrDefault(argument => !argument.StartsWith('-'))
-            ?? Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "..", "tmp", "GFgear.txt"));
+            ?? OcrInput.RepositoryPath("tmp", "GFgear.txt");
         if (File.Exists(samplePath))
             FullSample(samplePath);
         else
@@ -227,6 +227,9 @@ internal static class GearAnalysisRegression
         ExpectInvalid(() => GearImportService.Import("{not json"), "非法 JSON");
         var empty = GearImportService.Import("""{"items":[],"heroes":[]}""");
         Check(empty.Items.Count == 0 && empty.Heroes.Count == 0, "空 items 应得到 0 条结果而不是失败");
+        var progress = new BatchProgress();
+        GearBatchAnalyzer.Analyze(empty, EvaluationOptions.CreateDefault(), progress);
+        Check(progress.Count == 1 && progress.Last == (0, 0), "空库存应上报一次 0/0 完成进度");
         Console.WriteLine("  文件：空内容、缺字段与空数组处理正确");
     }
 
@@ -350,13 +353,15 @@ internal static class GearAnalysisRegression
         var stopwatch = Stopwatch.StartNew();
         var imported = GearImportService.Import(path, Path.GetFileName(path));
         Check(imported.Items.Count == 2362, $"全量导入数量 {imported.Items.Count}，期望 2362");
-        var result = GearBatchAnalyzer.Analyze(imported, EvaluationOptions.CreateDefault());
+        var progress = new BatchProgress();
+        var result = GearBatchAnalyzer.Analyze(imported, EvaluationOptions.CreateDefault(), progress);
         stopwatch.Stop();
         Check(result.Rows.Count == imported.Items.Count, "全量评价静默丢失条目");
+        Check(progress.Last == (result.Rows.Count, result.Rows.Count), "全量评价完成时未上报最终进度");
         var counts = Enum.GetValues<GearAdviceCategory>()
             .ToDictionary(category => category, category => result.Count(category));
         Console.WriteLine(
-            $"  全量：{result.Rows.Count} 件，问题 {imported.ProblemCount}，耗时 {stopwatch.Elapsed.TotalSeconds:0.0}s；"
+            $"  全量：{result.Rows.Count} 件，问题 {imported.ProblemCount}，进度上报 {progress.Count} 次，耗时 {stopwatch.Elapsed.TotalSeconds:0.0}s；"
             + string.Join("，", counts.Select(pair =>
                 $"{EquipmentEvaluationService.CategoryLabel(pair.Key)} {pair.Value}")));
         Check(result.Rows.Count(row => row.Item.LockStatus == GearLockStatus.Unknown) == 1287,
@@ -365,6 +370,18 @@ internal static class GearAnalysisRegression
               && imported.Items.Count(item => item.Location == GearLocation.Backpack) == 2014,
             "背包/保管库数量与样例不符");
         Check(result.Rows.All(row => row.Item.IngameId.Length > 0), "存在空装备 ID");
+    }
+
+    private sealed class BatchProgress : IProgress<(int Done, int Total)>
+    {
+        public int Count { get; private set; }
+        public (int Done, int Total) Last { get; private set; }
+
+        public void Report((int Done, int Total) value)
+        {
+            Count++;
+            Last = value;
+        }
     }
 
     private static EquipmentInfo SampleLevel85Weapon() => new()

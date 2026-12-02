@@ -181,6 +181,8 @@ public sealed class GearBatchResult
 /// <summary>对导入结果逐件调用统一评价服务；取消后旧结果不得覆盖新任务。</summary>
 public static class GearBatchAnalyzer
 {
+    private const int ProgressIntervalMilliseconds = 100;
+
     public static GearBatchResult Analyze(
         GearImportResult imported,
         EvaluationOptions options,
@@ -190,6 +192,7 @@ public static class GearBatchAnalyzer
         var stopwatch = Stopwatch.StartNew();
         var rows = new List<GearAnalysisRow>(imported.Items.Count);
         var total = imported.Items.Count;
+        long nextProgressAt = 0;
         for (var i = 0; i < total; i++)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -215,9 +218,15 @@ public static class GearBatchAnalyzer
                 Category = category,
                 Speed = ReadSpeed(item.Info),
             });
-            progress?.Report((i + 1, total));
+            if (progress != null && i + 1 < total && stopwatch.ElapsedMilliseconds >= nextProgressAt)
+            {
+                progress.Report((i + 1, total));
+                nextProgressAt = stopwatch.ElapsedMilliseconds + ProgressIntervalMilliseconds;
+            }
         }
 
+        cancellationToken.ThrowIfCancellationRequested();
+        progress?.Report((total, total));
         stopwatch.Stop();
         return new GearBatchResult
         {

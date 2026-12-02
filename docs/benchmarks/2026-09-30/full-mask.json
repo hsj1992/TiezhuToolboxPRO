@@ -1,0 +1,546 @@
+{
+  "Label": "full-mask",
+  "Cpu": "AMD Ryzen 7 5800X3D 8-Core Processor           ",
+  "ProcessorCount": 16,
+  "Runtime": "9.0.19",
+  "AssemblySha256": "D232DF849883480C18619FC3327CCDC2AC8A81A052624DBA17A127F79BEFCDCD",
+  "OcrAssemblySha256": "D5B48A134CCB5A626D6957362D932143120ED3AF5F0EA8CCB98953FBB9305B4A",
+  "Rounds": 3,
+  "Runs": 12,
+  "Warmup": 3,
+  "InputHashes": {
+    "converted.png": "8B670DC010F9597AF417179C225D058EF0B212300F782E581141D7C644B898D4",
+    "converted-hidden-roll.png": "45B719CC53C39C314A060552F921407218949300BD0876C93522D1C5627C3075",
+    "before-reforge.png": "A7AA8B9E29593DD50E474C3EED936594A57A93D383812BC9A9902EC2537A4048",
+    "unconverted.png": "D93D821CCECD557ABF8A13A1CB131516F21D720FAEF93B133B07639934CF241D",
+    "level-80.png": "2E241635597AA77C1C3B0FF2066C22401443EB8C29CB78E29275998A2FBA5753",
+    "level-90-red-badge.png": "07418C0C8A35AFA79F7578AD5AE86B1C7FAB6D46A13ABA960806A1F3A27B2448",
+    "level-90-locked.png": "FDF0F94251C771FAB0B8E64623BF226F0C04B447D5B5F289E185EB1095EA8528"
+  },
+  "ModelHashes": {
+    "ch_PP-OCRv4_det_infer.onnx": "D2A7720D45A54257208B1E13E36A8479894CB74155A5EFE29462512D42F49DA9",
+    "ch_PP-OCRv4_rec_infer.onnx": "48FC40F24F6D2A207A2B1091D3437EB3CC3EB6B676DC3EF9C37384005483683B",
+    "ppocr_keys_v1.txt": "B22996DB93FFEDFFA90ABF62009659AF14AE22DF06A2DA5A1CE0E6FB1117AF86"
+  },
+  "Signatures": {
+    "converted.png": "3C1FD967EB1D3927D7F8C42A06936A66EF64A46350BD77B72B96316071838611",
+    "converted-hidden-roll.png": "5EED491BE6FF56974162C2D2777C68F942FE4A19A667B79C607959EC158F7E52",
+    "before-reforge.png": "1DA727747401978F94AFB2C42628AE3A296D47E2EA7F76C73BEB6218A59CDBA2",
+    "unconverted.png": "EECDF17CF7D018402A2EFD93928FB73BFBF6F947FA5A54F11ACE5CE93E7DB038",
+    "level-80.png": "6C086897180F5BF961D82DC432B27418E7DCB929018308DF7513F6429906D7B1",
+    "level-90-red-badge.png": "66E054265B50B5C23748F4F6D6CE9EBCCF4C1FFF533D807D32E5CD52AB701C5E",
+    "level-90-locked.png": "B30D2D49926C93B1D439B9AD18D28E7E49D24FE99DF2F62D1E867C19C9F2EDC3"
+  },
+  "Trials": [
+    {
+      "Round": 1,
+      "Profile": "default",
+      "Options": {
+        "DetectionThreads": 0,
+        "RecognitionThreads": 0,
+        "AllowSpinning": true
+      },
+      "P50Ms": 331.7575,
+      "P95Ms": 396.8958,
+      "CpuMsPerImage": 3456.2872023809523,
+      "PrivateBytesBefore": 321552384,
+      "PrivateBytesAfter": 340938752,
+      "HandlesBefore": 466,
+      "HandlesAfter": 464,
+      "DetMsPerImage": 62.906515476190485,
+      "RecMsPerImage": 262.4444904761905,
+      "DetPerImage": 2.4285714285714284,
+      "RecPerImage": 28.857142857142858,
+      "DecodeCount": 0,
+      "Samples": [
+        {
+          "File": "converted.png",
+          "P50Ms": 349.3639,
+          "P95Ms": 425.749,
+          "MeanMs": 345.86830000000003,
+          "MeanAllocatedBytes": 201024,
+          "TimingsMs": [
+            276.3008,
+            355.956,
+            377.3523,
+            338.6598,
+            330.3964,
+            425.749,
+            359.5,
+            351.6696,
+            354.6896,
+            298.7243,
+            349.3639,
+            332.0579
+          ]
+        },
+        {
+          "File": "converted-hidden-roll.png",
+          "P50Ms": 347.8104,
+          "P95Ms": 406.6811,
+          "MeanMs": 357.95882499999993,
+          "MeanAllocatedBytes": 210328,
+          "TimingsMs": [
+            317.9228,
+            321.098,
+            380.2206,
+            382.3824,
+            339.0509,
+            362.9261,
+            347.8104,
+            348.8493,
+            404.8189,
+            343.0132,
+            340.7322,
+            406.6811
+          ]
+        },
+        {
+          "File": "before-reforge.png",
+          "P50Ms": 303.5949,
+          "P95Ms": 336.6935,
+          "MeanMs": 306.73401666666666,
+          "MeanAllocatedBytes": 184448,
+          "TimingsMs": [
+            279.3338,
+            319.8344,
+            336.6935,
+            303.8678,
+            300.5546,
+            289.9061,
+            299.4123,
+            303.5949,
+            323.0405,
+            333.3059,
+            286.2957,
+            304.9687
+          ]
+        },
+        {
+          "File": "unconverted.png",
+          "P50Ms": 309.5824,
+          "P95Ms": 396.8958,
+          "MeanMs": 316.430775,
+          "MeanAllocatedBytes": 204056,
+          "TimingsMs": [
+            258.002,
+            346.041,
+            316.8959,
+            309.5824,
+            343.2567,
+            307.7282,
+            316.2072,
+            289.5543,
+            320.7759,
+            301.3807,
+            290.8492,
+            396.8958
+          ]
+        },
+        {
+          "File": "level-80.png",
+          "P50Ms": 298.912,
+          "P95Ms": 342.4836,
+          "MeanMs": 307.20953333333335,
+          "MeanAllocatedBytes": 192296,
+          "TimingsMs": [
+            266.7508,
+            325.8375,
+            293.9706,
+            339.7698,
+            291.5096,
+            342.4836,
+            305.572,
+            314.3224,
+            280.4869,
+            286.7008,
+            298.912,
+            340.1984
+          ]
+        },
+        {
+          "File": "level-90-red-badge.png",
+          "P50Ms": 310.7002,
+          "P95Ms": 350.088,
+          "MeanMs": 312.9306166666666,
+          "MeanAllocatedBytes": 188560,
+          "TimingsMs": [
+            295.0026,
+            321.3252,
+            289.4419,
+            310.7002,
+            274.4714,
+            350.088,
+            317.4425,
+            332.0532,
+            308.0396,
+            337.3124,
+            340.8982,
+            278.3922
+          ]
+        },
+        {
+          "File": "level-90-locked.png",
+          "P50Ms": 365.6127,
+          "P95Ms": 429.1282,
+          "MeanMs": 366.6707666666667,
+          "MeanAllocatedBytes": 200416,
+          "TimingsMs": [
+            382.4189,
+            341.2139,
+            365.8013,
+            338.1984,
+            365.6127,
+            429.1282,
+            386.3929,
+            351.7232,
+            347.6325,
+            365.9527,
+            394.217,
+            331.7575
+          ]
+        }
+      ]
+    },
+    {
+      "Round": 2,
+      "Profile": "default",
+      "Options": {
+        "DetectionThreads": 0,
+        "RecognitionThreads": 0,
+        "AllowSpinning": true
+      },
+      "P50Ms": 287.1145,
+      "P95Ms": 350.3753,
+      "CpuMsPerImage": 3161.8303571428573,
+      "PrivateBytesBefore": 349843456,
+      "PrivateBytesAfter": 368246784,
+      "HandlesBefore": 465,
+      "HandlesAfter": 464,
+      "DetMsPerImage": 51.82925833333334,
+      "RecMsPerImage": 235.3453,
+      "DetPerImage": 2.4285714285714284,
+      "RecPerImage": 28.857142857142858,
+      "DecodeCount": 0,
+      "Samples": [
+        {
+          "File": "converted.png",
+          "P50Ms": 289.5597,
+          "P95Ms": 332.466,
+          "MeanMs": 300.19324166666667,
+          "MeanAllocatedBytes": 201024,
+          "TimingsMs": [
+            283.8071,
+            290.9481,
+            289.5597,
+            287.1145,
+            322.2145,
+            285.4637,
+            283.6912,
+            330.0748,
+            306.8287,
+            301.0044,
+            289.1462,
+            332.466
+          ]
+        },
+        {
+          "File": "converted-hidden-roll.png",
+          "P50Ms": 296.3699,
+          "P95Ms": 350.3753,
+          "MeanMs": 302.2831750000001,
+          "MeanAllocatedBytes": 210328,
+          "TimingsMs": [
+            291.5782,
+            296.3699,
+            286.9695,
+            306.1262,
+            312.2473,
+            284.5286,
+            298.3438,
+            286.3097,
+            324.329,
+            307.521,
+            282.6996,
+            350.3753
+          ]
+        },
+        {
+          "File": "before-reforge.png",
+          "P50Ms": 276.7486,
+          "P95Ms": 351.7278,
+          "MeanMs": 281.98591666666664,
+          "MeanAllocatedBytes": 184448,
+          "TimingsMs": [
+            266.6345,
+            263.7518,
+            264.6808,
+            260.2642,
+            351.7278,
+            276.7486,
+            278.7051,
+            283.0278,
+            296.037,
+            288.5821,
+            261.3993,
+            292.272
+          ]
+        },
+        {
+          "File": "unconverted.png",
+          "P50Ms": 285.5253,
+          "P95Ms": 358.6809,
+          "MeanMs": 294.8431583333333,
+          "MeanAllocatedBytes": 204056,
+          "TimingsMs": [
+            294.1334,
+            284.2453,
+            287.7366,
+            278.6888,
+            294.9423,
+            267.5564,
+            297.0816,
+            329.8926,
+            283.2077,
+            276.427,
+            285.5253,
+            358.6809
+          ]
+        },
+        {
+          "File": "level-80.png",
+          "P50Ms": 271.5301,
+          "P95Ms": 357.5677,
+          "MeanMs": 281.98712500000005,
+          "MeanAllocatedBytes": 192296,
+          "TimingsMs": [
+            259.8276,
+            271.5301,
+            278.7705,
+            260.183,
+            292.5253,
+            265.8042,
+            280.4975,
+            291.4633,
+            300.0206,
+            262.6064,
+            263.0493,
+            357.5677
+          ]
+        },
+        {
+          "File": "level-90-red-badge.png",
+          "P50Ms": 271.7098,
+          "P95Ms": 303.23,
+          "MeanMs": 276.3090333333333,
+          "MeanAllocatedBytes": 188560,
+          "TimingsMs": [
+            255.8932,
+            271.7098,
+            277.5007,
+            253.0758,
+            288.5233,
+            271.2729,
+            285.3338,
+            265.8522,
+            291.2989,
+            265.3663,
+            303.23,
+            286.6515
+          ]
+        },
+        {
+          "File": "level-90-locked.png",
+          "P50Ms": 297.7261,
+          "P95Ms": 356.0659,
+          "MeanMs": 304.74385,
+          "MeanAllocatedBytes": 200416,
+          "TimingsMs": [
+            290.0134,
+            295.8511,
+            282.3263,
+            273.2386,
+            339.6412,
+            297.7261,
+            356.0659,
+            308.8377,
+            315.183,
+            275.037,
+            324.1841,
+            298.8218
+          ]
+        }
+      ]
+    },
+    {
+      "Round": 3,
+      "Profile": "default",
+      "Options": {
+        "DetectionThreads": 0,
+        "RecognitionThreads": 0,
+        "AllowSpinning": true
+      },
+      "P50Ms": 313.3294,
+      "P95Ms": 384.6697,
+      "CpuMsPerImage": 3379.278273809524,
+      "PrivateBytesBefore": 376393728,
+      "PrivateBytesAfter": 385855488,
+      "HandlesBefore": 464,
+      "HandlesAfter": 461,
+      "DetMsPerImage": 57.26931785714286,
+      "RecMsPerImage": 255.06269761904764,
+      "DetPerImage": 2.4285714285714284,
+      "RecPerImage": 28.857142857142858,
+      "DecodeCount": 0,
+      "Samples": [
+        {
+          "File": "converted.png",
+          "P50Ms": 332.6172,
+          "P95Ms": 420.6169,
+          "MeanMs": 337.75648333333334,
+          "MeanAllocatedBytes": 201024,
+          "TimingsMs": [
+            310.6134,
+            307.6196,
+            338.389,
+            420.6169,
+            323.854,
+            340.2059,
+            332.6172,
+            301.4342,
+            349.9238,
+            332.6288,
+            303.737,
+            391.438
+          ]
+        },
+        {
+          "File": "converted-hidden-roll.png",
+          "P50Ms": 338.3981,
+          "P95Ms": 390.6615,
+          "MeanMs": 340.47381666666666,
+          "MeanAllocatedBytes": 250236,
+          "TimingsMs": [
+            388.2549,
+            316.0759,
+            390.6615,
+            338.3981,
+            333.4734,
+            359.7651,
+            295.4956,
+            342.6423,
+            347.8149,
+            339.4269,
+            305.0396,
+            328.6376
+          ]
+        },
+        {
+          "File": "before-reforge.png",
+          "P50Ms": 292.5294,
+          "P95Ms": 328.0971,
+          "MeanMs": 298.15071666666665,
+          "MeanAllocatedBytes": 536715,
+          "TimingsMs": [
+            292.5294,
+            290.3615,
+            328.0971,
+            290.4819,
+            319.6712,
+            297.7818,
+            297.7712,
+            289.4364,
+            304.6327,
+            289.6755,
+            262.6422,
+            314.7277
+          ]
+        },
+        {
+          "File": "unconverted.png",
+          "P50Ms": 304.9808,
+          "P95Ms": 329.6512,
+          "MeanMs": 305.6691916666667,
+          "MeanAllocatedBytes": 204094,
+          "TimingsMs": [
+            324.0539,
+            304.9808,
+            303.2233,
+            316.0915,
+            306.0029,
+            291.5874,
+            305.4373,
+            300.4428,
+            329.6512,
+            290.7334,
+            313.3294,
+            282.4964
+          ]
+        },
+        {
+          "File": "level-80.png",
+          "P50Ms": 299.0496,
+          "P95Ms": 350.1503,
+          "MeanMs": 301.9412333333333,
+          "MeanAllocatedBytes": 192296,
+          "TimingsMs": [
+            350.1503,
+            278.9206,
+            316.6795,
+            318.7512,
+            311.7843,
+            293.0156,
+            303.1527,
+            290.1529,
+            323.7291,
+            299.0496,
+            267.1272,
+            270.7818
+          ]
+        },
+        {
+          "File": "level-90-red-badge.png",
+          "P50Ms": 286.3057,
+          "P95Ms": 361.9243,
+          "MeanMs": 297.769675,
+          "MeanAllocatedBytes": 188560,
+          "TimingsMs": [
+            361.9243,
+            272.4367,
+            304.4732,
+            283.4273,
+            333.8317,
+            296.1661,
+            301.5756,
+            273.454,
+            309.854,
+            286.3057,
+            275.1849,
+            274.6026
+          ]
+        },
+        {
+          "File": "level-90-locked.png",
+          "P50Ms": 335.422,
+          "P95Ms": 384.6697,
+          "MeanMs": 342.21279166666665,
+          "MeanAllocatedBytes": 375180,
+          "TimingsMs": [
+            360.4347,
+            327.5874,
+            371.4035,
+            319.7646,
+            384.6697,
+            346.8638,
+            335.422,
+            320.6744,
+            338.7622,
+            319.3292,
+            361.3713,
+            320.2707
+          ]
+        }
+      ]
+    }
+  ]
+}

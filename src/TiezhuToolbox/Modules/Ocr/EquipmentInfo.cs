@@ -32,6 +32,22 @@ public class EquipmentInfo
     /// <summary>识别原始文本，用于调试。</summary>
     public string RawText { get; set; } = string.Empty;
 
+    /// <summary>OCR 字段证据；离线导入没有此信息，仍走原有结构校验。</summary>
+    public List<OcrFieldEvidence> OcrEvidence { get; set; } = new();
+
+    /// <summary>交给后台评估的独立副本，不与当前识别结果共享可变词条。</summary>
+    public EquipmentInfo Copy() => new()
+    {
+        Level = Level, EnhanceLevel = EnhanceLevel, Quality = Quality,
+        MainStatName = MainStatName, MainStatValue = MainStatValue,
+        SetName = SetName, Score = Score, RawText = RawText, OcrEvidence = OcrEvidence.ToList(),
+        SubStats = SubStats.Select(sub => new SubStat
+        {
+            Name = sub.Name, Value = sub.Value, EnhanceValue = sub.EnhanceValue,
+            RollCount = sub.RollCount, IsConverted = sub.IsConverted,
+        }).ToList(),
+    };
+
     /// <summary>
     /// 比较会影响界面展示与推荐结果的装备字段，忽略每轮都可能不同的 OCR 调试文本。
     /// 副属性的强化次数（RollCount）也参与比较：普通背包页与转换页同值不同计数时必须判定为变化，
